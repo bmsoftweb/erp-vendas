@@ -2,6 +2,11 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.12 — 2026-11-29
+
+- Requisição Externa: recusar ou baixar o DAV marca a RE pendente dele como denegada, com o motivo.
+- DAV em aberto há mais de 180 dias sem o usuário que o criou: a rotina emite em nome do primeiro usuário ativo da filial.
+
 ## 0.1.11 — 2026-11-29
 
 - PAF por filial (`sys_empresas.paf_uf`): filial sem PAF não tem aviso do Menu Fiscal, regra dos 180 dias do DAV, modelo de nota exigido, log do DAV nem RE denegada; motivo da baixa/recusa e intermediador opcionais; descrição do item editável; nota sem a versão e o obsFisco do PAF.

@@ -455,6 +455,11 @@ export function createDavsRouter() {
     return transacao(async (c) => aprovarOrcamento(c, await davAberto(c, req.params.id, empresa), s.userId ?? null));
   }));
 
+  // DAV baixado não vira DF-e: a requisição externa que o originou deixa de estar "Recebida" e passa a "Denegada"
+  // (Requisito XVI, § 3º, e Arquivo II, W4: operação que não será realizada). A RE continua no banco.
+  const denegarRe = (c: any, davId: number, motivo: string) =>
+    c.query("UPDATE ven_requisicoes_externas SET status = 'denegada', motivo = ? WHERE dav_id = ? AND status = 'recebida'", [(`DAV baixado${motivo ? ': ' + motivo : ''}`).slice(0, 200), davId]);
+
   // Recusa = baixa do orçamento que o cliente não aceitou: também exige o motivo (Requisito V, § 1º, II e III-c)
   r.post('/davs/:id/recusar', rota(async (req, _res, s) => {
     const motivo = String(req.body?.motivo ?? '').trim();
@@ -463,6 +468,7 @@ export function createDavsRouter() {
       const o = await davAberto(c, req.params.id, empresaDa(s));
       if (o.tipo !== 'orcamento') falha('Só orçamento pode ser recusado.');
       await c.query("UPDATE ven_davs SET status = 'recusado', baixado_em = NOW(), baixa_motivo = ? WHERE id = ?", [motivo.slice(0, 200), o.id]);
+      await denegarRe(c, o.id, motivo);
     });
   }));
 
@@ -474,6 +480,7 @@ export function createDavsRouter() {
     await transacao(async (c) => {
       const d = await davAberto(c, req.params.id, empresaDa(s));
       await c.query("UPDATE ven_davs SET status = 'baixado', baixado_em = NOW(), baixa_motivo = ? WHERE id = ?", [motivo.slice(0, 200), d.id]);
+      await denegarRe(c, d.id, motivo);
     });
   }));
 

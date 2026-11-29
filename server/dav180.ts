@@ -37,6 +37,14 @@ async function filiaisComPaf(): Promise<Set<number> | null> {
   }
 }
 
+/** Quem criou o DAV; sem ele (usuário excluído), o primeiro usuário ativo da filial: o prazo dos 180 dias não tem exceção */
+async function usuarioDe(r: { usuario_id: unknown; empresa_id: unknown }): Promise<number> {
+  if (r.usuario_id) return Number(r.usuario_id);
+  const [[u]]: any = await pool.query('SELECT id FROM sys_usuarios WHERE empresa_id = ? AND ativo = 1 ORDER BY id LIMIT 1', [r.empresa_id]);
+  if (!u) throw new Error('a filial não tem usuário ativo para emitir a nota');
+  return Number(u.id);
+}
+
 export async function emitirDav180() {
   const resultado: string[] = [];
   const comPaf = await filiaisComPaf();
@@ -50,8 +58,8 @@ export async function emitirDav180() {
   );
   for (const o of orcamentos.filter(temPaf)) {
     try {
-      if (!o.usuario_id) throw new Error('orçamento sem o usuário que o criou');
-      const pedido = await transacao(async (c) => aprovarOrcamento(c, await davAberto(c, o.id, o.empresa_id), o.usuario_id));
+      const uid = await usuarioDe(o);
+      const pedido = await transacao(async (c) => aprovarOrcamento(c, await davAberto(c, o.id, o.empresa_id), uid));
       resultado.push(`orçamento ${num(o.numero)}: pedido ${num(pedido.numero)} criado`);
     } catch (e: any) {
       resultado.push(`orçamento ${num(o.numero)} (empresa ${o.empresa_id}): ${e?.message ?? e}`);
@@ -66,7 +74,7 @@ export async function emitirDav180() {
   );
   for (const p of pedidos.filter(temPaf)) {
     try {
-      if (!p.usuario_id) throw new Error('pedido sem o usuário que o criou');
+      const uid = await usuarioDe(p);
       const [saldos]: any = await pool.query(
         `SELECT i.id, i.quantidade, i.preco_unitario, i.valor_desconto, (SELECT iat FROM cad_produtos WHERE id = i.produto_id) AS iat,
                 i.quantidade - COALESCE(f.q, 0) AS saldo FROM ven_dav_itens i LEFT JOIN (${FATURADO}) f ON f.dav_item_id = i.id
@@ -87,7 +95,7 @@ export async function emitirDav180() {
       const nfe = (await modeloExigido(pool, p.empresa_id, p.pessoa_id, aFaturar)) === 'nfe';
       const nat = { id: await naturezaDeVenda(pool, p.empresa_id, nfe ? 'nfe' : 'nfce', p.natureza_id) }; // só natureza de venda (CFOP 5.1xx/5.4xx)
       const qtd = new Map<number, number>(saldos.map((s: any) => [s.id, Number(s.saldo)]));
-      const venda = await transacao((c) => faturarItens(c, p.empresa_id, p.usuario_id, qtd, { natureza_id: nat.id, semPagamento: true, info: INFO_180 }));
+      const venda = await transacao((c) => faturarItens(c, p.empresa_id, uid, qtd, { natureza_id: nat.id, semPagamento: true, info: INFO_180 }));
       resultado.push(`pedido ${num(p.numero)}: venda ${venda.numero} criada`);
     } catch (e: any) {
       resultado.push(`pedido ${num(p.numero)} (empresa ${p.empresa_id}): ${e?.message ?? e}`);
@@ -102,8 +110,7 @@ export async function emitirDav180() {
   );
   for (const v of vendas.filter(temPaf)) {
     try {
-      if (!v.usuario_id) throw new Error('venda sem o usuário que a criou');
-      const r = await emitirVenda(v.id, v.empresa_id, Number(v.usuario_id));
+      const r = await emitirVenda(v.id, v.empresa_id, await usuarioDe(v));
       resultado.push(`venda ${v.numero}: NFC-e ${r.situacao}${r.numero ? ` nº ${r.numero}` : ''}${r.motivo ? ` (${r.motivo})` : ''}`);
     } catch (e: any) {
       resultado.push(`venda ${v.numero} (empresa ${v.empresa_id}): ${e?.message ?? e}`);
