@@ -23,8 +23,24 @@ export const INFO_180 = 'NFC-e emitida automaticamente: DAV em aberto ha mais de
 
 const num = (n: unknown) => String(n).padStart(10, '0');
 
+/**
+ * Filiais com PAF-NFC-e (sys_empresas.paf_uf): a regra dos 180 dias é do PAF, a filial sem ele fica de fora.
+ * null = todas (antes do script extras/2026-11-29_sys_empresas_paf_uf.sql do erp-pdv, como era).
+ */
+async function filiaisComPaf(): Promise<Set<number> | null> {
+  try {
+    const [l]: any = await pool.query('SELECT id FROM sys_empresas WHERE paf_uf IS NOT NULL');
+    return new Set(l.map((e: any) => Number(e.id)));
+  } catch (e: any) {
+    if (e?.code === 'ER_BAD_FIELD_ERROR') return null;
+    throw e;
+  }
+}
+
 export async function emitirDav180() {
   const resultado: string[] = [];
+  const comPaf = await filiaisComPaf();
+  const temPaf = (r: { empresa_id: unknown }) => !comPaf || comPaf.has(Number(r.empresa_id));
 
   // 0) Orçamento aberto vencido → pedido (o "Aprovar"), em nome de quem criou o orçamento; o passo 1 fatura
   const [orcamentos]: any = await pool.query(
@@ -32,7 +48,7 @@ export async function emitirDav180() {
       WHERE tipo = 'orcamento' AND status = 'aberto' AND data_emissao < CURDATE() - INTERVAL 180 DAY
       ORDER BY empresa_id, numero`,
   );
-  for (const o of orcamentos) {
+  for (const o of orcamentos.filter(temPaf)) {
     try {
       if (!o.usuario_id) throw new Error('orçamento sem o usuário que o criou');
       const pedido = await transacao(async (c) => aprovarOrcamento(c, await davAberto(c, o.id, o.empresa_id), o.usuario_id));
@@ -48,7 +64,7 @@ export async function emitirDav180() {
       WHERE d.tipo = 'pedido' AND d.status IN ('aberto', 'parcial') AND ${EMITIDO_HA_180('d')}
       ORDER BY d.empresa_id, d.numero`,
   );
-  for (const p of pedidos) {
+  for (const p of pedidos.filter(temPaf)) {
     try {
       if (!p.usuario_id) throw new Error('pedido sem o usuário que o criou');
       const [saldos]: any = await pool.query(
@@ -84,7 +100,7 @@ export async function emitirDav180() {
     `SELECT v.id, v.empresa_id, v.numero, v.usuario_id FROM ven_vendas v
       WHERE v.status IN ('aberta', 'faturando', 'rejeitada') AND ${DAV_VENCIDO('v')} ORDER BY v.id`,
   );
-  for (const v of vendas) {
+  for (const v of vendas.filter(temPaf)) {
     try {
       if (!v.usuario_id) throw new Error('venda sem o usuário que a criou');
       const r = await emitirVenda(v.id, v.empresa_id, Number(v.usuario_id));

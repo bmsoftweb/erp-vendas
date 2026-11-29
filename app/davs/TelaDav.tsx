@@ -16,6 +16,7 @@ import { totais, totalItem } from '@/lib/totais';
 import { ehVenda } from '@/lib/modelo';
 import { FORMAS_PAGAMENTO, gerarParcelas, somaParcelas, somarDias } from '@/lib/parcelas';
 import { mascaraDocumento } from '@/lib/documento';
+import { usePafUf } from '@/lib/paf';
 
 type Tipo = 'orcamento' | 'pedido' | 'venda';
 const NOME: Record<Tipo, string> = { orcamento: 'Orçamento', pedido: 'Pedido', venda: 'Venda' };
@@ -143,7 +144,9 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
   const [aviso, setAviso] = useState('');
   const [ok, setOk] = useState('');
   const [confirma, setConfirma] = useState<{ titulo: string; mensagem: string; rotulo: string; perigo?: boolean; acao: () => Promise<void> } | null>(null);
-  // Baixa do DAV: o motivo é obrigatório (PAF-NFC-e de SC)
+  /** UF do PAF-NFC-e da filial: null = não usa (motivo opcional, orçamento excluível, venda salva sem emitir) */
+  const pafUf = usePafUf();
+  // Baixa do DAV: com o PAF-NFC-e o motivo é obrigatório
   const [baixa, setBaixa] = useState<{ r: any; motivo: string; recusa?: boolean } | null>(null);
   // Cancelamento da nota da venda: a justificativa vai para a SEFAZ (15 a 255 caracteres)
   const [cancelaNota, setCancelaNota] = useState<{ r: any; justificativa: string } | null>(null);
@@ -390,6 +393,12 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
           iconePrincipal={conclui ? <FileCheck2 className="w-4 h-4" /> : <Save className="w-4 h-4" />}
           salvando={salvando}
           acoes={<>
+            {/* Filial sem PAF-NFC-e: a venda também pode ser gravada sem emitir (com o PAF, só "Concluir e emitir", Requisito III) */}
+            {conclui && editavel && pafUf === null && (
+            <button type="button" disabled={salvando} onClick={(e) => { if (e.currentTarget.form?.reportValidity() === false) return; void salvar(false); }} title="Grava a venda sem emitir a nota; emita depois pela lista" className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-semibold text-stone-600 dark:text-stone-300 border border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer disabled:opacity-50">
+              <Save className="w-3.5 h-3.5" /> <span>Salvar sem emitir</span>
+            </button>
+            )}
             {tipo === 'venda' && form.id && natureza?.documento !== 'nfse' && (
             <button type="button" onClick={abrirNfe} title="Abre o erp-nfe já na nota desta venda" className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-semibold text-stone-600 dark:text-stone-300 border border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer">
               <ExternalLink className="w-3.5 h-3.5" /> <span>NFe</span>
@@ -482,7 +491,8 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
                     {form.itens.map((it, i) => (
                       <tr key={i} className="[&>td]:px-2 [&>td]:py-1 [&>td]:border-b [&>td]:border-r [&>td]:border-stone-200 dark:[&>td]:border-stone-800">
                         <td className="text-right text-stone-500">{i + 1}</td>
-                        <td title={it.pedido ? `Pedido ${numDav(it.pedido)}` : undefined}><input value={it.descricao} disabled title="Descrição do cadastro do produto" className={INPUT_CLASS} /></td>
+                        <td title={it.pedido ? `Pedido ${numDav(it.pedido)}` : undefined}>{/* Com o PAF-NFC-e a descrição é a do cadastro (Requisito VIII); filial sem PAF pode mudar */}
+                          <input value={it.descricao} maxLength={120} disabled={pafUf !== null || !editavel} onFocus={sel} onChange={(e) => mudaItem(i, 'descricao', e.target.value)} title={pafUf !== null ? 'Descrição do cadastro do produto' : 'Descrição que vai na nota'} className={INPUT_CLASS} /></td>
                         <td className="text-center">{it.unidade}</td>
                         <td className="relative">
                           <NumberField value={it.quantidade} scale={4} onChange={(v) => mudaItem(i, 'quantidade', v)} className={INPUT_CLASS + (editavel && !itensFixos ? ' !pl-7 !pr-7' : '')} />
@@ -599,7 +609,7 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
                             return (
                               <>
                                 <td>
-                                  <CampoIntermediador required={p.forma_pagamento !== 'Sem pagamento'} lista={interPag} valor={p.intermediador_id} onChange={(v) => mudaParcela(i, 'intermediador_id', v == null ? '' : String(v))} vazio="Código, nome ou CNPJ" title="Quem processou o pagamento (cadastro de intermediadores do erp-pdv)" />
+                                  <CampoIntermediador required={pafUf !== null && p.forma_pagamento !== 'Sem pagamento'} lista={interPag} valor={p.intermediador_id} onChange={(v) => mudaParcela(i, 'intermediador_id', v == null ? '' : String(v))} vazio="Código, nome ou CNPJ" title="Quem processou o pagamento (cadastro de intermediadores do erp-pdv)" />
                                 </td>
                                 <td>
                                   {cartao && (
@@ -808,9 +818,13 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
               {aberto(r) ? <BotaoAcao icone={Archive} titulo="Baixar" descricao="Encerra o orçamento sem venda; ele continua na lista como baixado" tom="perigo" onClick={() => setBaixa({ r, motivo: '' })} /> : <Vazio icone={Archive} titulo="Baixar" />}
               <SeparadorAcoes />
               <BotaoAcao icone={aberto(r) ? Pencil : Eye} titulo={aberto(r) ? 'Editar' : 'Consultar'} descricao="Abre o orçamento" onClick={() => abrir(r.id)} />
+              {/* Filial sem PAF-NFC-e: o orçamento aberto pode ser excluído (com o PAF, DAV não se exclui) */}
+              {pafUf === null && (aberto(r)
+                ? <BotaoAcao icone={Trash2} titulo="Excluir" descricao="Apaga o orçamento (ainda sem pedido)" tom="perigo" onClick={() => executar('Excluir orçamento', `Excluir o orçamento ${num(r.numero)}? Não há como desfazer.`, 'Excluir', `/api/davs/${r.id}`, 'DELETE', true, () => setOk(`Orçamento ${num(r.numero)} excluído.`))} />
+                : <Vazio icone={Trash2} titulo="Excluir" />)}
             </>
           ) : (
-            // Posições fixas: Imprimir, Duplicar, Baixar | Editar/Consultar (a que não vale vira espaço). DAV não se exclui (PAF-NFC-e)
+            // Posições fixas: Imprimir, Duplicar, Baixar | Editar/Consultar (a que não vale vira espaço). Pedido não se exclui (pode ter venda e nota)
             <>
               {Number(r.com_nota) ? <Vazio icone={Printer} titulo="Imprimir" /> : <BotaoAcao icone={Printer} titulo="Imprimir" descricao="Abre o pedido para imprimir numa aba nova (com nota autorizada não se reimprime)" onClick={() => imprimir(r)} />}
               {Number(r.com_nota) ? <Vazio icone={Copy} titulo="Duplicar" /> : <BotaoAcao icone={Copy} titulo="Duplicar" descricao="Novo pedido com os mesmos dados (com nota não se gera de novo: roteiro, Teste 32)" onClick={() => abrir(r.id, true)} />}
@@ -830,7 +844,7 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
             : `Baixar o ${NOME[tipo].toLowerCase()} ${num(baixa.r.numero)}? Ele fica na lista como baixado e não pode mais ser alterado.`}
           confirmar={baixa.recusa ? 'Recusar' : 'Baixar'}
           onConfirmar={async () => {
-            if (!baixa.motivo.trim()) throw new Error(`Informe o motivo da ${baixa.recusa ? 'recusa' : 'baixa'}.`);
+            if (!baixa.motivo.trim() && pafUf !== null) throw new Error(`Informe o motivo da ${baixa.recusa ? 'recusa' : 'baixa'}.`);
             await api(`/api/davs/${baixa.r.id}/${baixa.recusa ? 'recusar' : 'baixar'}`, 'POST', { motivo: baixa.motivo.trim() });
             setBaixa(null);
             setOk(`${NOME[tipo]} ${num(baixa.r.numero)} ${baixa.recusa ? 'recusado' : 'baixado'}.`);
@@ -838,8 +852,8 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
           }}
           onCancelar={() => setBaixa(null)}
         >
-          <Campo rotulo={baixa.recusa ? 'Motivo da recusa' : 'Motivo da baixa'}>
-            <input autoFocus required maxLength={200} value={baixa.motivo} onFocus={(e) => e.target.select()} onChange={(e) => setBaixa({ ...baixa, motivo: e.target.value })} className={INPUT_CLASS} />
+          <Campo rotulo={`${baixa.recusa ? 'Motivo da recusa' : 'Motivo da baixa'}${pafUf === null ? ' (opcional)' : ''}`}>
+            <input autoFocus required={pafUf !== null} maxLength={200} value={baixa.motivo} onFocus={(e) => e.target.select()} onChange={(e) => setBaixa({ ...baixa, motivo: e.target.value })} className={INPUT_CLASS} />
           </Campo>
         </ConfirmDialog>
       )}

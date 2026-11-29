@@ -6,6 +6,7 @@ import { ErroHttp, falha, idOuNull, rota } from './http.js';
 import { conferirModelo, gravarFilhos, inserirDav, lerDav, transacao } from './davs.js';
 import { emitenteDe } from './notas.js';
 import { totais } from '../lib/totais.js';
+import { pafUf } from './acessoErp.js';
 
 const digitos = (s: unknown) => String(s ?? '').replace(/\D/g, '');
 
@@ -58,9 +59,13 @@ async function pedidoExterno(c: PoolConnection, f: Fonte, id: unknown, empresa: 
   return p;
 }
 
-async function origemCnpj(c: PoolConnection) {
-  const [[paf]]: any = await c.query('SELECT desenvolvedor_cnpj FROM sys_paf WHERE id = 1');
-  return digitos(paf?.desenvolvedor_cnpj) || falha('Dados do PAF-NFC-e não cadastrados (tabela sys_paf).');
+/** CNPJ da desenvolvedora (sys_paf), que vai no obsFisco "RE". Filial sem PAF-NFC-e: não é exigido (a nota não leva o RE) */
+async function origemCnpj(c: PoolConnection, paf: boolean) {
+  const [[dev]]: any = await c.query('SELECT desenvolvedor_cnpj FROM sys_paf WHERE id = 1').catch((e: any) => {
+    if (!paf && e?.code === 'ER_NO_SUCH_TABLE') return [[]];
+    throw e;
+  });
+  return digitos(dev?.desenvolvedor_cnpj) || (paf ? falha('Dados do PAF-NFC-e não cadastrados (tabela sys_paf).') : '');
 }
 
 /** Frete do B2B no DAV: CIF = remetente (0), FOB = destinatário (1), retirada = sem frete (9) */
@@ -95,6 +100,8 @@ export async function receber(origem: unknown, id: unknown, empresa: number, uid
   const f = fonteDe(origem);
   const F = FONTES[f];
   const natureza_id = idOuNull(natureza) ?? falha('Escolha a natureza de operação.');
+  // Filial sem PAF-NFC-e: dado inválido volta como erro para corrigir e receber de novo, sem registrar a RE "denegada"
+  const paf = !!(await pafUf(empresa));
   const [[nat]]: any = await pool.query("SELECT 1 FROM ven_naturezas_operacao WHERE id = ? AND empresa_id = ? AND ativo = 1 AND documento IN ('nfe', 'nfce')", [natureza_id, empresa]);
   if (!nat) falha('Natureza de operação inválida: escolha uma de NF-e ou NFC-e ativa.');
   // Natureza do modelo errado é engano do operador, não dado inválido da origem: recusa sem denegar a RE
@@ -128,20 +135,20 @@ export async function receber(origem: unknown, id: unknown, empresa: number, uid
       const dav = await inserirDav(c, { ...cab, validade: null, origem: F.davOrigem, origem_id: p.id, referencia: codigo, usuario_id: uid }, empresa, 'pedido');
       await gravarFilhos(c, dav.id, linhas, linhasParcelas);
       await c.query('INSERT INTO ven_requisicoes_externas SET ?', [{
-        empresa_id: empresa, cre, origem: F.origem, origem_cnpj: await origemCnpj(c), codigo_pedido: codigo, [F.coluna]: p.id,
+        empresa_id: empresa, cre, origem: F.origem, origem_cnpj: await origemCnpj(c, paf), codigo_pedido: codigo, [F.coluna]: p.id,
         status: 'recebida', dav_id: dav.id, valor_total: cab.valor_total, usuario_id: uid,
       }]);
       if (f === 'b2b') await historicoB2b(c, p.id, p.status, p.status, `Recebido pela loja: RE ${String(cre).padStart(9, '0')}, pedido ${dav.numero}`);
       return { cre, status: 'recebida', dav: dav.numero };
     });
   } catch (e) {
-    if (!(e instanceof ErroHttp) || e.status !== 400) throw e;
+    if (!(e instanceof ErroHttp) || e.status !== 400 || !paf) throw e;
     const motivo = e.message.slice(0, 255);
     return transacao(async (c) => {
       const p = await pedidoExterno(c, f, id, empresa);
       const cre = await proximoCre(c, empresa);
       await c.query('INSERT INTO ven_requisicoes_externas SET ?', [{
-        empresa_id: empresa, cre, origem: F.origem, origem_cnpj: await origemCnpj(c), codigo_pedido: String(p.numero_pedido), [F.coluna]: p.id,
+        empresa_id: empresa, cre, origem: F.origem, origem_cnpj: await origemCnpj(c, paf), codigo_pedido: String(p.numero_pedido), [F.coluna]: p.id,
         status: 'denegada', motivo, valor_total: 0, usuario_id: uid,
       }]);
       // No portal o pedido denegado volta como bloqueado, com o motivo, para o comprador ver

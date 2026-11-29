@@ -8,6 +8,7 @@ import { Toggle } from '@/components/Toggle';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { lerLembrete, salvarLembrete, limparLembrete } from '@/lib/lembrete';
 import { esquecerRodape } from '@/components/RodapeSistema';
+import { esquecerPaf } from '@/lib/paf';
 
 const LABEL = 'block text-[10px] font-bold uppercase tracking-widest ml-1 mb-1.5 text-stone-400 dark:text-stone-500';
 const INPUT = 'w-full bg-stone-50 dark:bg-stone-800/80 p-3 text-sm font-medium text-stone-800 dark:text-stone-100 placeholder:text-stone-400 placeholder:font-normal transition-all';
@@ -67,6 +68,7 @@ export default function LoginPage() {
         setFiliais(data.filiais);
       } else if (res.ok) {
         esquecerRodape();
+        esquecerPaf();
         // Só guarda usuário e senha depois de um login válido
         if (lembrar) salvarLembrete(login.trim(), password);
         else limparLembrete();

@@ -7,6 +7,7 @@ import { ErroHttp, falha, rota } from './http.js';
 import { conferirModelo, transacao } from './davs.js';
 import type { SessionData } from './session.js';
 import { atenderRe, obsFiscoRe } from './requisicoes.js';
+import { pafUf } from './acessoErp.js';
 import { ehVenda } from '../lib/modelo.js';
 import { TPAG } from '../lib/parcelas.js';
 import { baixarEstoque, estornarCancelados } from './estoque.js';
@@ -217,6 +218,8 @@ export const comST = (i: any, simples: boolean) => (simples ? CSOSN_ST.includes(
 
 /** documento do POST /api/calcular e /api/emitir do erp-nfe */
 export async function montarNFe(d: Awaited<ReturnType<typeof carregar>>, emit: any) {
+  // Filial sem PAF-NFC-e (sys_empresas.paf_uf vazio): intermediador do pagamento opcional e nota sem a identificação do PAF
+  const paf = !!(await pafUf(Number(d.v.empresa_id)));
   const { v, itens, parcelas, cliente, transportadora } = d;
   const nfce = v.documento === 'nfce';
   const modelo = nfce ? '65' : '55';
@@ -287,7 +290,7 @@ export async function montarNFe(d: Awaited<ReturnType<typeof carregar>>, emit: a
     ? parcelas.map((p: any) => {
         const forma = TPAG[p.forma_pagamento] ?? '99';
         // tPag 90 "Sem pagamento" (NFC-e automática dos 180 dias): não houve pagamento, sai sem intermediador (decisão de 24/11/2026)
-        if (venda && forma !== '90' && !p.intermediador) falha(`Pagamento ${p.numero}: informe o intermediador do pagamento (PAF-NFC-e, Requisito XI).`);
+        if (paf && venda && forma !== '90' && !p.intermediador) falha(`Pagamento ${p.numero}: informe o intermediador do pagamento (PAF-NFC-e, Requisito XI).`);
         const cnpjInter = digitos(p.cnpj_intermediador);
         return {
           forma, valor: Number(p.valor), indPag: p.vencimento > hoje ? 1 : 0, ...(forma === '99' && { descricao: p.forma_pagamento }),
@@ -312,7 +315,7 @@ export async function montarNFe(d: Awaited<ReturnType<typeof carregar>>, emit: a
       ...(d.transacao
         ? { presencial: 9, intermediador: { cnpj: digitos(d.transacao.cnpj), identificador: d.transacao.identificacao } }
         : nfce && { presencial: 1, indicadorIntermediador: 0 }),
-      versaoProcesso: `${PAF.nome} ${await versaoPaf()}`,
+      versaoProcesso: paf ? `${PAF.nome} ${await versaoPaf()}` : PAF.nome,
     },
     ...(cliente && {
       destinatario: {
@@ -334,7 +337,7 @@ export async function montarNFe(d: Awaited<ReturnType<typeof carregar>>, emit: a
     }),
     pagamentos,
     ...(troco > 0 && { troco }),
-    informacoesAdicionais: { ...(info && { contribuinte: info }), obsFisco: [{ campo: 'PAF', texto: PAF.nome }, ...(await obsFiscoRe(v.id))] },
+    informacoesAdicionais: { ...(info && { contribuinte: info }), ...(paf && { obsFisco: [{ campo: 'PAF', texto: PAF.nome }, ...(await obsFiscoRe(v.id))] }) },
   };
 }
 

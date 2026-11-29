@@ -3,6 +3,7 @@ import { Router } from 'express';
 import type { PoolConnection } from 'mysql2/promise';
 import { masterPool as pool } from './db.js';
 import { empresaDa } from './empresa.js';
+import { pafUf } from './acessoErp.js';
 import { dataIso, falha, idOuNull, rota } from './http.js';
 import { totais, totalItem } from '../lib/totais.js';
 import { ehVenda } from '../lib/modelo.js';
@@ -58,8 +59,10 @@ const LIMITE_NFCE = 200000;
  * → NFC-e; CNPJ ou CPF com IE (produtor rural) → NF-e. CPF de outra UF também é NFC-e (FAQ 6 do roteiro, Ato DIAT
  * 56/2026: pessoa natural, com ou sem CPF, gera NFC-e): a venda presencial a quem mora fora é operação interna, e a
  * NFC-e sai sem endereço. Saiu a regra de 22/11/2026 que mandava esse cliente para NF-e.
+ * Filial sem PAF-NFC-e (sys_empresas.paf_uf vazio): null, o usuário escolhe a natureza (a SEFAZ recusa o que não vale).
  */
-export async function modeloExigido(c: Consulta, _empresa: number, pessoa_id: number | null, total = 0): Promise<'nfe' | 'nfce'> {
+export async function modeloExigido(c: Consulta, empresa: number, pessoa_id: number | null, total = 0): Promise<'nfe' | 'nfce' | null> {
+  if (!(await pafUf(empresa))) return null;
   if (total >= LIMITE_NFCE) return 'nfe'; // RICMS/SC Anexo 11, art. 96, § 7º
   if (!pessoa_id) return 'nfce';
   const [[p]]: any = await c.query('SELECT cpf_cnpj, ie FROM cad_pessoas WHERE id = ?', [pessoa_id]);
@@ -74,7 +77,7 @@ export async function conferirModelo(c: Consulta, empresa: number, natureza_id: 
   const [[n]]: any = await c.query('SELECT documento, cfop_estadual FROM ven_naturezas_operacao WHERE id = ?', [natureza_id]);
   if (!n || n.documento === 'nfse' || !ehVenda(n.cfop_estadual)) return;
   const m = await modeloExigido(c, empresa, pessoa_id, total);
-  if (m !== n.documento)
+  if (m && m !== n.documento)
     falha(total >= LIMITE_NFCE
       ? 'Venda de R$ 200.000,00 ou mais não pode ser NFC-e (RICMS/SC Anexo 11, art. 96, § 7º): escolha uma natureza de NF-e.'
       : m === 'nfce'
@@ -98,6 +101,7 @@ export async function hojeSql(c: Consulta): Promise<string> {
 
 /** checarAtivo: produto inativo só é recusado na inclusão (tela); a venda de pedido e a rotina dos 180 dias passam */
 export async function lerDav(c: PoolConnection, b: any, empresa: number, troco = false, checarAtivo = true) {
+  const paf = !!(await pafUf(empresa));
   const natureza_id = idOuNull(b?.natureza_id) ?? falha('Escolha a natureza de operação.');
   const [[nat]]: any = await c.query('SELECT documento FROM ven_naturezas_operacao WHERE id = ? AND empresa_id = ? AND ativo = 1', [natureza_id, empresa]);
   if (!nat) falha('Natureza de operação inválida ou inativa.');
@@ -146,9 +150,9 @@ export async function lerDav(c: PoolConnection, b: any, empresa: number, troco =
     if (!(preco >= 0)) falha(`Item ${n + 1}: preço inválido.`);
     const total = totalItem({ quantidade, preco_unitario: preco, valor_desconto: desconto, iat: iatDe(i.produto_id) });
     if (desconto < 0 || total < 0) falha(`Item ${n + 1}: desconto maior que o valor do item.`);
-    // Descrição da Tabela de Mercadorias, não digitada (PAF-NFC-e, Requisito VIII)
+    // Com o PAF-NFC-e, a descrição da Tabela de Mercadorias, não digitada (Requisito VIII); sem PAF, a da tela (vazia = a do cadastro)
     const prod = prods.find((p: any) => p.id === Number(i.produto_id));
-    const descricao = String(prod?.nome ?? '').trim();
+    const descricao = (paf ? '' : String(i.descricao ?? '').trim()) || String(prod?.nome ?? '').trim();
     if (!descricao) falha(`Item ${n + 1}: produto sem nome no cadastro.`);
     return {
       item: n + 1,
@@ -208,7 +212,7 @@ export async function lerDav(c: PoolConnection, b: any, empresa: number, troco =
  * O item que continua leva o id, o número e a data de inclusão que já tinha (registro D5, campos 03 e 04); o novo fica
  * com a data de agora e o próximo número do DAV (o do item cancelado não volta).
  */
-export async function logItens(c: PoolConnection, davId: number, enviados: any[], linhas: any[], usuario: number | null) {
+export async function logItens(c: PoolConnection, davId: number, enviados: any[], linhas: any[], usuario: number | null, gravarLog = true) {
   const [antigos]: any = await c.query(
     `SELECT id, item, produto_id, descricao, unidade, quantidade, preco_unitario, valor_desconto,
             DATE_FORMAT(incluido_em, '%Y-%m-%d %H:%i:%s') AS incluido_em
@@ -231,7 +235,8 @@ export async function logItens(c: PoolConnection, davId: number, enviados: any[]
     if (Number(a.quantidade) !== l.quantidade || Number(a.preco_unitario) !== l.preco_unitario || Number(a.valor_desconto) !== l.valor_desconto) reg('A', a);
   });
   for (const a of porId.values()) reg('E', a);
-  if (log.length)
+  // Filial sem PAF (gravarLog false): só acerta ids e números dos itens, sem o log do D6
+  if (gravarLog && log.length)
     await c.query('INSERT INTO ven_dav_itens_log (dav_id, tipo, item, produto_id, descricao, unidade, quantidade, preco_unitario, usuario_id) VALUES ?', [log]);
 }
 
@@ -386,7 +391,7 @@ export function createDavsRouter() {
       [req.params.id, empresaDa(s)],
     );
     if (!d) falha('Registro não encontrado.', 404);
-    if (Number(d.com_nota))
+    if (Number(d.com_nota) && (await pafUf(empresaDa(s))))
       falha(`${NOME[d.tipo as Tipo]} ${String(d.numero).padStart(10, '0')} já teve nota emitida (mesmo cancelada): o DAV não é reimpresso depois do DF-e.`, 409);
     const [itens] = await pool.query(
       `SELECT i.*, COALESCE(NULLIF(REGEXP_REPLACE(COALESCE(p.codigo_barras, ''), '[^0-9]', ''), ''), p.id) AS codigo
@@ -416,19 +421,33 @@ export function createDavsRouter() {
     const empresa = empresaDa(s);
     await transacao(async (c) => {
       const d = await davAberto(c, req.params.id, empresa);
+      const paf = !!(await pafUf(empresa));
       const [[dfe]]: any = await c.query(`SELECT ${COM_NOTA} AS sim FROM ven_davs d WHERE d.id = ?`, [d.id]);
-      if (Number(dfe?.sim)) falha(`${NOME[d.tipo as Tipo]} ${String(d.numero).padStart(10, '0')} já teve nota emitida (mesmo cancelada): não pode ser alterado. Fature o saldo num DAV novo.`, 409);
+      if (paf && Number(dfe?.sim)) falha(`${NOME[d.tipo as Tipo]} ${String(d.numero).padStart(10, '0')} já teve nota emitida (mesmo cancelada): não pode ser alterado. Fature o saldo num DAV novo.`, 409);
       const { cabecalho, linhas, linhasParcelas } = await lerDav(c, req.body, empresa);
       delete (cabecalho as any).data_emissao; // a data de emissão do DAV não muda depois de gravado
       if (d.tipo === 'pedido') Object.assign(cabecalho, { validade: null, prevenda_senha: await senhaPrevenda(c, empresa, req.body?.prevenda, d.prevenda_senha) });
       validadeOk(cabecalho.validade, d.data_emissao);
       await c.query('UPDATE ven_davs SET ? WHERE id = ?', [cabecalho, d.id]);
-      await logItens(c, d.id, Array.isArray(req.body?.itens) ? req.body.itens : [], linhas, s.userId ?? null);
+      await logItens(c, d.id, Array.isArray(req.body?.itens) ? req.body.itens : [], linhas, s.userId ?? null, paf);
       await gravarFilhos(c, d.id, linhas, linhasParcelas);
     });
   }));
 
-  // Sem exclusão de DAV: o PAF-NFC-e não pode apagar DAV (Requisito V, III); o que não segue é baixado
+  // Com PAF-NFC-e não há exclusão de DAV (Requisito V, III): o que não segue é baixado. Filial sem PAF exclui o
+  // orçamento aberto (ainda sem pedido); o pedido continua só com a baixa, porque pode ter venda e nota
+  r.delete('/davs/:id', rota(async (req, _res, s) => {
+    const empresa = empresaDa(s);
+    if (await pafUf(empresa)) falha('Com o PAF-NFC-e o DAV não é excluído: use Baixar.', 409);
+    await transacao(async (c) => {
+      const d = await davAberto(c, req.params.id, empresa);
+      if (d.tipo !== 'orcamento') falha('Só o orçamento é excluído; o pedido é baixado.');
+      await c.query('DELETE FROM ven_dav_itens_log WHERE dav_id = ?', [d.id]);
+      await c.query('DELETE FROM ven_dav_parcelas WHERE dav_id = ?', [d.id]);
+      await c.query('DELETE FROM ven_dav_itens WHERE dav_id = ?', [d.id]);
+      await c.query('DELETE FROM ven_davs WHERE id = ?', [d.id]);
+    });
+  }));
 
   /** Orçamento aberto → pedido novo com os mesmos dados; o orçamento fica "aprovado" */
   r.post('/davs/:id/aprovar', rota(async (req, _res, s) => {
@@ -439,7 +458,7 @@ export function createDavsRouter() {
   // Recusa = baixa do orçamento que o cliente não aceitou: também exige o motivo (Requisito V, § 1º, II e III-c)
   r.post('/davs/:id/recusar', rota(async (req, _res, s) => {
     const motivo = String(req.body?.motivo ?? '').trim();
-    if (!motivo) falha('Informe o motivo da recusa.');
+    if (!motivo && (await pafUf(empresaDa(s)))) falha('Informe o motivo da recusa.');
     await transacao(async (c) => {
       const o = await davAberto(c, req.params.id, empresaDa(s));
       if (o.tipo !== 'orcamento') falha('Só orçamento pode ser recusado.');
@@ -451,7 +470,7 @@ export function createDavsRouter() {
   // Só o aberto: com venda já não
   r.post('/davs/:id/baixar', rota(async (req, _res, s) => {
     const motivo = String(req.body?.motivo ?? '').trim();
-    if (!motivo) falha('Informe o motivo da baixa.');
+    if (!motivo && (await pafUf(empresaDa(s)))) falha('Informe o motivo da baixa.');
     await transacao(async (c) => {
       const d = await davAberto(c, req.params.id, empresaDa(s));
       await c.query("UPDATE ven_davs SET status = 'baixado', baixado_em = NOW(), baixa_motivo = ? WHERE id = ?", [motivo.slice(0, 200), d.id]);

@@ -9,6 +9,7 @@ import { gerarParcelas, somaParcelas, TPAG } from '../lib/parcelas.js';
 import { ehVenda } from '../lib/modelo.js';
 import { documentoValido } from '../lib/documento.js';
 import { conferirCredito } from './financ.js';
+import { pafUf } from './acessoErp.js';
 
 /**
  * Vendas (ven_vendas): o faturamento que vira nota. Nasce de pedidos (Faturar pedidos, pode juntar
@@ -83,7 +84,7 @@ async function gravarParcelas(c: PoolConnection, empresa: number, vendaId: numbe
     const bandeira = String(e.bandeira ?? '').trim() || null;
     if (bandeira && !/^\d{2}$/.test(bandeira)) falha(`${rotulo}: bandeira inválida.`);
     const intermediador_id = await intermediador(c, empresa, e.intermediador_id ?? p.intermediador_id, 'P', rotulo);
-    if (extras && !intermediador_id && TPAG[p.forma_pagamento] !== '90') falha(`${rotulo}: informe o intermediador do pagamento (PAF-NFC-e, Requisito XI).`);
+    if (extras && !intermediador_id && TPAG[p.forma_pagamento] !== '90' && (await pafUf(empresa))) falha(`${rotulo}: informe o intermediador do pagamento (PAF-NFC-e, Requisito XI).`);
     await c.query('INSERT INTO ven_venda_parcelas SET ?', [{
       ...p, venda_id: vendaId, cnpj_pag, uf_pag, bandeira, intermediador_id,
       autorizacao: String(e.autorizacao ?? '').trim().slice(0, 128) || null,
@@ -147,7 +148,7 @@ export async function faturarItens(c: PoolConnection, empresa: number, uid: numb
   if (opc.natureza_id === undefined) {
     const [[n]]: any = await c.query('SELECT documento, cfop_estadual FROM ven_naturezas_operacao WHERE id = ?', [natureza_id]);
     const m = await modeloExigido(c, empresa, pessoa_id, t.valor_total);
-    if (n && n.documento !== 'nfse' && ehVenda(n.cfop_estadual) && n.documento !== m) natureza_id = await naturezaDeVenda(c, empresa, m, natureza_id);
+    if (m && n && n.documento !== 'nfse' && ehVenda(n.cfop_estadual) && n.documento !== m) natureza_id = await naturezaDeVenda(c, empresa, m, natureza_id);
   }
   await conferirModelo(c, empresa, natureza_id, pessoa_id, t.valor_total); // R$ 200 mil ou mais: NF-e (Anexo 11, art. 96, § 7º)
   const juntar = (campo: string) => [...new Set(davIds.map((id) => String(cabPedido(id)[campo] ?? '').trim()).filter(Boolean))].join('\n') || null;
@@ -242,6 +243,7 @@ export function createVendasRouter() {
   /** Itens de pedidos abertos/parciais com saldo a faturar */
   /** Vendas sem nota com pedido de mais de 180 dias (aviso da lista de vendas) */
   r.get('/vendas/dav-vencido', rota(async (_req, _res, s) => {
+    if (!(await pafUf(empresaDa(s)))) return []; // regra do PAF: a filial sem ele não tem o aviso
     const [linhas] = await pool.query(
       `SELECT v.id, v.numero, v.status FROM ven_vendas v
         WHERE v.empresa_id = ? AND v.status IN ('aberta', 'faturando', 'rejeitada') AND ${DAV_VENCIDO('v')} ORDER BY v.numero`,
