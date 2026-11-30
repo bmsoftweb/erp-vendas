@@ -46,6 +46,28 @@ const PAPEIS: Record<string, string> = { is_cliente: 'Cliente', is_fornecedor: '
 const so = (v: string, max: number) => v.replace(/\D/g, '').slice(0, max);
 const sel = (e: React.FocusEvent<HTMLInputElement>) => e.target.select();
 
+/** CEP achado pelo logradouro no ViaCEP */
+interface Rua { cep: string; logradouro: string; complemento: string; bairro: string; ibge: string; localidade: string; uf: string }
+
+/** "AL. ARISTILIANO RAMOS" → "ARISTILIANO RAMOS": o ViaCEP procura pelo nome, e a abreviação do tipo não bate */
+const semTipo = (s: string) =>
+  s.trim().replace(/^(r|rua|av|avenida|al|alameda|tv|trav|travessa|rod|rodovia|est|estrada|pc|pç|praca|praça|serv|servidao|servidão)\.?\s+/i, '');
+
+/**
+ * O número cabe na faixa do complemento dos Correios? "até 193/194", "de 195/196 a 500/501", "de 1828/1829 ao fim",
+ * com "lado par/ímpar" opcional. Complemento sem faixa (CEP de um prédio ou empresa: "610 Sala 2") não serve.
+ */
+function numeroNaFaixa(complemento: string, numero: number): boolean {
+  const c = complemento.toLowerCase();
+  const ns = (c.match(/\d+/g) ?? []).map(Number);
+  if (!ns.length || !/^(até|de )/.test(c)) return false;
+  if (/ímpar|impar/.test(c) && numero % 2 === 0) return false;
+  if (/lado par/.test(c) && numero % 2 === 1) return false;
+  if (c.startsWith('até')) return numero <= ns[ns.length - 1];
+  if (/ao fim/.test(c)) return numero >= ns[0];
+  return numero >= ns[0] && numero <= ns[ns.length - 1];
+}
+
 export default function PessoasPage() {
   const [linhas, setLinhas] = useState<LinhaPessoa[]>([]);
   const [carregando, setCarregando] = useState(true);
@@ -56,6 +78,8 @@ export default function PessoasPage() {
   const [erro, setErro] = useState('');
   const [excluir, setExcluir] = useState<LinhaPessoa | null>(null);
   const [buscandoCep, setBuscandoCep] = useState(false);
+  const [ruas, setRuas] = useState<Rua[] | null>(null);
+  const [buscandoRua, setBuscandoRua] = useState(false);
   const ultimoCep = useRef('');
   const numeroRef = useRef<HTMLInputElement>(null);
 
@@ -111,6 +135,36 @@ export default function PessoasPage() {
       setErro(e.message === 'CEP não encontrado.' ? e.message : 'Não foi possível consultar o CEP (ViaCEP): preencha o endereço à mão.');
     } finally {
       setBuscandoCep(false);
+    }
+  };
+
+  /** CEP escolhido na lista (ou o único da faixa do número): preenche CEP, rua, bairro e IBGE */
+  const usarRua = (r: Rua) => {
+    ultimoCep.current = so(r.cep, 8);
+    setRuas(null);
+    setForm((f) => f && { ...f, cep: so(r.cep, 8), logradouro: r.logradouro.slice(0, 100), bairro: (r.bairro || f.bairro || '').slice(0, 50), cidade_nome: r.localidade, cidade_uf: r.uf, cidade_ibge: r.ibge });
+  };
+
+  /** Procura o CEP pela UF + cidade + logradouro (ViaCEP); com o número preenchido, já escolhe o da faixa dele */
+  const buscarRua = async () => {
+    const uf = form?.cidade_uf ?? '';
+    const cidade = String(form?.cidade_nome ?? '').trim();
+    const rua = semTipo(String(form?.logradouro ?? ''));
+    if (!uf || uf === 'EX' || cidade.length < 3 || rua.length < 3) return setErro('Para procurar o CEP pela rua, preencha a UF, a cidade e ao menos 3 letras do logradouro.');
+    setBuscandoRua(true);
+    try {
+      const lista: Rua[] = await fetch(`https://viacep.com.br/ws/${uf}/${encodeURIComponent(cidade)}/${encodeURIComponent(rua)}/json/`, { signal: AbortSignal.timeout(8000) }).then((x) => x.json());
+      if (!Array.isArray(lista) || !lista.length) throw new Error('Nenhum CEP encontrado para essa rua nessa cidade.');
+      const n = Number(so(String(form?.numero ?? ''), 7));
+      const naFaixa = n ? lista.filter((r) => numeroNaFaixa(r.complemento, n)) : [];
+      if (lista.length === 1 || naFaixa.length === 1) return usarRua(naFaixa[0] ?? lista[0]);
+      // As da faixa do número primeiro; depois as faixas da rua; por último os CEPs de prédio/empresa
+      const peso = (r: Rua) => (naFaixa.includes(r) ? 0 : /^(até|de )/i.test(r.complemento) ? 1 : 2);
+      setRuas([...lista].sort((a, b) => peso(a) - peso(b) || a.cep.localeCompare(b.cep)));
+    } catch (e: any) {
+      setErro(e.message?.startsWith('Nenhum') ? e.message : 'Não foi possível consultar o ViaCEP: confira a cidade e o logradouro.');
+    } finally {
+      setBuscandoRua(false);
     }
   };
 
@@ -239,7 +293,40 @@ export default function PessoasPage() {
                   </button>
                 </div>
               </Campo>
-              <Campo rotulo="Logradouro" span={2}>{texto('logradouro', 100)}</Campo>
+              <Campo rotulo="Logradouro" span={2}>
+                <div className="relative" onKeyDown={(e) => e.key === 'Escape' && ruas && (e.stopPropagation(), setRuas(null))}>
+                  {texto('logradouro', 100, { className: `${INPUT_CLASS} pr-8` })}
+                  <button
+                    type="button"
+                    title="Procurar o CEP pela rua"
+                    data-dica-desc="Consulta o ViaCEP pela UF, cidade e logradouro; com o número preenchido, já escolhe o CEP da faixa dele"
+                    onClick={buscarRua}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-blue-600 cursor-pointer"
+                  >
+                    {buscandoRua ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                  </button>
+                  {ruas && (
+                    <>
+                      <div className="fixed inset-0 z-30" onClick={() => setRuas(null)} />
+                      <div className="absolute left-0 top-full mt-1 z-40 w-[min(40rem,90vw)] max-h-72 overflow-auto rounded-md border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 shadow-lg text-xs">
+                        <div className="px-3 py-1.5 text-[11px] font-semibold text-stone-500 border-b border-stone-100 dark:border-stone-800">
+                          {ruas.length} CEP(s): escolha o da faixa do número{form.numero ? ` ${form.numero}` : ''}
+                        </div>
+                        {ruas.map((r) => {
+                          const certa = !!Number(so(String(form.numero ?? ''), 7)) && numeroNaFaixa(r.complemento, Number(so(String(form.numero), 7)));
+                          return (
+                            <button key={r.cep} type="button" onClick={() => usarRua(r)} className={`w-full text-left px-3 py-1.5 flex gap-3 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer ${certa ? 'bg-emerald-50 dark:bg-emerald-950/30' : ''}`}>
+                              <span className="font-mono font-semibold w-20 shrink-0">{r.cep}</span>
+                              <span className="flex-1 truncate">{r.logradouro}{r.complemento && <span className="text-stone-500">, {r.complemento}</span>}</span>
+                              <span className="text-stone-500 shrink-0">{r.bairro}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </Campo>
               <Campo rotulo="Número">{texto('numero', 7, { ref: numeroRef })}</Campo>
               <Campo rotulo="Complemento" span={2}>{texto('complemento', 60)}</Campo>
               <Campo rotulo="Bairro" span={2}>{texto('bairro', 50)}</Campo>

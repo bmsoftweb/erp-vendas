@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.14 — 2026-11-29
+
+- Pessoas: lupa no Logradouro que procura o CEP pela UF, cidade e rua (ViaCEP). Com o número preenchido, escolhe sozinha o CEP da faixa dele; senão mostra a lista da rua (faixas primeiro). Resolve o CEP genérico de cidade com CEP por rua, recusado na NFS-e (E0240).
+
 ## 0.1.13 — 2026-11-29
 
 - Emissão da nota: quando o erp-nfs ou o erp-nfe recusa a autenticação do erp-vendas (401), a mensagem diz que é a integração (segredo `NFS_SECRET`/`NFE_SECRET` diferente do `SESSION_SECRET` do concentrador, ou `NFS_URL`/`NFE_URL` apontando para outro app), e não mais "Sessão expirada" como se fosse a sessão do usuário.
