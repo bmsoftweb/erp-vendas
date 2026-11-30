@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.13 — 2026-11-29
+
+- Emissão da nota: quando o erp-nfs ou o erp-nfe recusa a autenticação do erp-vendas (401), a mensagem diz que é a integração (segredo `NFS_SECRET`/`NFE_SECRET` diferente do `SESSION_SECRET` do concentrador, ou `NFS_URL`/`NFE_URL` apontando para outro app), e não mais "Sessão expirada" como se fosse a sessão do usuário.
+
 ## 0.1.12 — 2026-11-29
 
 - Requisição Externa: recusar ou baixar o DAV marca a RE pendente dele como denegada, com o motivo.

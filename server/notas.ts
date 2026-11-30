@@ -68,6 +68,10 @@ export async function postar(app: App, emitente: number, uid: number, caminho: s
 async function chamar(app: App, emitente: number, uid: number, caminho: string, corpo: unknown) {
   const r = await postar(app, emitente, uid, caminho, corpo);
   const dados: any = await r.json().catch(() => ({}));
+  // 401 do concentrador não é a sessão do usuário: é o token assinado com o segredo errado (ou a URL de outro app)
+  if (r.status === 401) {
+    throw new ErroHttp(502, `O ${ENV[app].nome} recusou a autenticação do erp-vendas (${dados?.error ?? '401'}). Confira se ${ENV[app].segredo} do erp-vendas é igual ao SESSION_SECRET do ${ENV[app].nome} e se ${ENV[app].url} aponta para ele.`);
+  }
   return { status: r.status, dados };
 }
 
