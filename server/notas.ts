@@ -640,7 +640,9 @@ export function createNotasRouter() {
     const segredo = process.env.ESTOQUE_SECRET || '';
     if (!url || segredo.length < 32) falha('Integração com o erp-estoque não configurada (ESTOQUE_URL e ESTOQUE_SECRET no .env).', 503);
     const sso = tokenPara(segredo, Number(s.userId), empresaDa(s));
-    return { url: `${url!.replace(/\/$/, '')}/api/entrar?${new URLSearchParams({ sso, ir: 'produtos' })}` };
+    // masters: para onde a tela pode mandar o link quando está dentro do Master (abre lá como aba do módulo)
+    const masters = (process.env.MASTER_URL || '').split(',').map((m) => m.trim()).filter(Boolean).map((m) => new URL(m).origin);
+    return { url: `${url!.replace(/\/$/, '')}/api/entrar?${new URLSearchParams({ sso, ir: 'produtos' })}`, masters };
   }));
 
   return r;

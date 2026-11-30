@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.18 — 2026-11-30
+
+- Menu Cadastros › Produtos dentro do Master: pede ao Master (postMessage só para o endereço do MASTER_URL) que abra o erp-estoque numa aba dele, já em Produtos; fora do Master continua abrindo numa aba do navegador.
+
 ## 0.1.17 — 2026-11-30
 
 - Menu Cadastros: opção "Produtos" que abre a tela de produtos do erp-estoque numa aba nova, já logado na mesma empresa (token de 5 min, como NFe/NFS-e; usa ESTOQUE_URL e ESTOQUE_SECRET = SESSION_SECRET do erp-estoque).

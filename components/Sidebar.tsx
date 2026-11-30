@@ -13,8 +13,11 @@ import { api } from '@/lib/api';
 
 const CHAVE_RECOLHIDO = 'vendas_menu_recolhido';
 
-/** href = tela do próprio app; externo = rota da API que devolve { url } de outro app, aberto numa aba nova */
-type Item = { name: string; icon: LucideIcon } & ({ href: string; externo?: never } | { externo: string; href?: never });
+/**
+ * href = tela do próprio app; externo = rota da API que devolve { url } de outro app, aberto numa aba nova.
+ * sigla: dentro do Master, abre como aba do módulo de mesma sigla lá (a rota devolve também { masters })
+ */
+type Item = { name: string; icon: LucideIcon; sigla?: string } & ({ href: string; externo?: never } | { externo: string; href?: never });
 
 // Mesmo desenho do crmWeb: grupos com título e opções soltas
 const GRUPOS: { titulo: string; itens: Item[] }[] = [
@@ -32,7 +35,7 @@ const GRUPOS: { titulo: string; itens: Item[] }[] = [
     titulo: 'Cadastros',
     itens: [
       { name: 'Pessoas', icon: Contact, href: '/pessoas' },
-      { name: 'Produtos', icon: Package, externo: '/api/estoque-link' },
+      { name: 'Produtos', icon: Package, externo: '/api/estoque-link', sigla: 'EST' },
       { name: 'Naturezas de operação', icon: Scale, href: '/naturezas' },
       { name: 'Vendedores', icon: Users, href: '/vendedores' },
     ],
@@ -66,8 +69,20 @@ export default function Sidebar({ userName }: SidebarProps) {
   const { theme, toggleTheme } = useTheme();
 
   /** Abre outro app já logado (aba aberta no clique, para o navegador não bloquear) */
-  const abrirExterno = async (rotaApi: string) => {
+  const abrirExterno = async (rotaApi: string, sigla?: string) => {
     setMobileAberto(false);
+    // Dentro do Master (iframe): ele abre o módulo numa aba dele; o link só vai para o endereço do Master (MASTER_URL)
+    if (sigla && window.parent !== window) {
+      try {
+        const { url, masters } = await api<{ url: string; masters?: string[] }>(rotaApi);
+        if (masters?.length) {
+          for (const m of masters) window.parent.postMessage({ tipo: 'bm:abrir-modulo', sigla, url }, m);
+          return;
+        }
+      } catch (e: any) {
+        return setErro(e.message);
+      }
+    }
     const aba = window.open('', '_blank');
     if (aba) aba.opener = null;
     try {
@@ -134,7 +149,7 @@ export default function Sidebar({ userName }: SidebarProps) {
             ) : (
               <div className="px-4 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-blue-500 dark:text-blue-400">{g.titulo}</div>
             )}
-            {g.itens.map(({ name, icon: Icon, href, externo }) => {
+            {g.itens.map(({ name, icon: Icon, href, externo, sigla }) => {
               const ativo = !!href && pathname.startsWith(href);
               const classe = `relative w-full flex items-center ${rec ? 'justify-center' : 'pl-4 pr-9'} py-[11px] text-left transition-colors group border-l-2 cursor-pointer ${
                 ativo
@@ -152,7 +167,7 @@ export default function Sidebar({ userName }: SidebarProps) {
                 </div>
               );
               return externo ? (
-                <button key={externo} type="button" onClick={() => abrirExterno(externo)} title={name} data-dica-desc="Abre numa nova aba" className={classe}>
+                <button key={externo} type="button" onClick={() => abrirExterno(externo, sigla)} title={name} data-dica-desc="Abre numa nova aba" className={classe}>
                   {miolo}
                   {!rec && <ExternalLink className="absolute right-4 w-3 h-3 text-stone-300 dark:text-stone-600 group-hover:text-blue-500" />}
                 </button>
