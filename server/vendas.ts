@@ -8,7 +8,8 @@ import { totais, totalItem } from '../lib/totais.js';
 import { gerarParcelas, somaParcelas, TPAG } from '../lib/parcelas.js';
 import { ehVenda } from '../lib/modelo.js';
 import { documentoValido } from '../lib/documento.js';
-import { conferirCredito } from './financ.js';
+import { cancelarTitulo, conferirCredito, podeCancelarTitulo } from './financ.js';
+import { estornarCancelados } from './estoque.js';
 import { pafUf } from './acessoErp.js';
 
 /**
@@ -53,6 +54,47 @@ export async function atualizarPedidos(c: PoolConnection, davIds: number[]) {
     if (status === 'aberto' && Number(l.com_dfe))
       await c.query("UPDATE ven_davs SET status = 'baixado', baixado_em = NOW(), baixa_motivo = 'DF-e cancelado: o saldo vai em DAV novo' WHERE id = ? AND status <> 'baixado'", [l.dav_id]);
     else await c.query("UPDATE ven_davs SET status = ? WHERE id = ? AND status <> 'baixado'", [status, l.dav_id]);
+  }
+}
+
+/**
+ * Venda faturada cuja nota foi cancelada: fica cancelada, os itens voltam aos pedidos e ao estoque e o título é
+ * cancelado no financeiro. Devolve false se outra chamada já tinha acertado a venda.
+ */
+export async function acertarVendaCancelada(empresa: number, vendaId: number, numero: unknown, justificativa = '') {
+  const feito = await transacao(async (c) => {
+    const [u]: any = await c.query("UPDATE ven_vendas SET status = 'cancelada', cancelado_em = NOW() WHERE id = ? AND status = 'faturada'", [vendaId]);
+    if (!u.affectedRows) return false;
+    const [davs]: any = await c.query('SELECT DISTINCT di.dav_id FROM ven_venda_itens vi JOIN ven_dav_itens di ON di.id = vi.dav_item_id WHERE vi.venda_id = ?', [vendaId]);
+    await atualizarPedidos(c, davs.map((d: any) => d.dav_id));
+    return true;
+  });
+  if (!feito) return false;
+  // Se o estorno falhar aqui, a próxima venda ou o Menu Fiscal do erp-pdv estornam
+  await estornarCancelados(empresa).catch((e) => console.error('Estorno do estoque do cancelamento:', e));
+  await cancelarTitulo(empresa, vendaId, `Venda ${numero}: nota cancelada${justificativa ? ` (${justificativa})` : ''}`);
+  return true;
+}
+
+/**
+ * Nota cancelada fora do erp-vendas (tela do erp-nfe ou do erp-nfs): acerta a venda sozinho. Venda com parcela já
+ * recebida no financeiro fica faturada, com o aviso "Nota cancelada" e a ação Cancelar nota, que mostra o motivo.
+ * ponytail: roda na lista de vendas e na rodada de 1 min das telas; a venda bloqueada consulta o financeiro a cada vez.
+ */
+export async function acertarNotasCanceladas(empresa: number) {
+  const [vendas]: any = await pool.query(
+    `SELECT v.id, v.numero FROM ven_vendas v
+       LEFT JOIN nfe_documentos nd ON nd.id = v.nfe_documento_id LEFT JOIN nfs_notas ns ON ns.id = v.nfs_nota_id
+      WHERE v.empresa_id = ? AND v.status = 'faturada' AND COALESCE(nd.situacao, ns.situacao) = 'cancelada'`,
+    [empresa],
+  );
+  for (const v of vendas) {
+    try {
+      await podeCancelarTitulo(empresa, v.id);
+      await acertarVendaCancelada(empresa, v.id, v.numero);
+    } catch (e: any) {
+      console.error(`Venda ${v.numero} com nota cancelada não acertada: ${e?.message ?? e}`);
+    }
   }
 }
 
@@ -211,6 +253,7 @@ export function createVendasRouter() {
   const r = Router();
 
   r.get('/vendas', rota(async (req, _res, s) => {
+    await acertarNotasCanceladas(empresaDa(s));
     const filtros: string[] = [];
     const args: unknown[] = [empresaDa(s)];
     if (req.query.de) (filtros.push('v.data_emissao >= ?'), args.push(dataIso(req.query.de, 'De')));
@@ -219,7 +262,7 @@ export function createVendasRouter() {
     const [linhas] = await pool.query(
       `SELECT v.id, v.numero, v.data_emissao, v.status, v.valor_total, v.origem,
               p.nome AS cliente, p.cpf_cnpj, n.descricao AS natureza, n.documento,
-              nd.situacao AS situacao_nota, nd.serie AS serie_nota, COALESCE(nd.numero, ns.numero_nfse) AS numero_nota,
+              COALESCE(nd.situacao, ns.situacao) AS situacao_nota, nd.serie AS serie_nota, COALESCE(nd.numero, ns.numero_nfse) AS numero_nota,
               SUBSTRING(nd.chave, 35, 1) = '9' AS contingencia,
               u.nome AS vendedor, op.nome AS operador,
               (SELECT GROUP_CONCAT(DISTINCT LPAD(d.numero, 10, '0') ORDER BY d.numero SEPARATOR ', ')

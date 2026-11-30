@@ -785,6 +785,7 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
             <span className="inline-flex items-center gap-1">
               <span title={r.baixa_motivo ? `Motivo da ${r.status === 'recusado' ? 'recusa' : 'baixa'}: ${r.baixa_motivo}` : undefined} className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS[r.status] ?? ''}`}>{cap(r.status)}</span>
               {r.situacao_nota === 'contingencia' && <span title="NFC-e emitida em contingência: aguardando a autorização da SEFAZ, pedida sozinha a cada minuto" className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">Contingência</span>}
+              {r.status === 'faturada' && r.situacao_nota === 'cancelada' && <span title={`A ${DOC[r.documento]} foi cancelada no ${r.documento === 'nfse' ? 'erp-nfs' : 'erp-nfe'}`} data-dica-desc="A venda não pôde ser cancelada sozinha (ex.: parcela já recebida no financeiro): a ação Cancelar nota mostra o motivo" className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">Nota cancelada</span>}
             </span>
           ) },
           tipo === 'orcamento' ? { key: 'pedido_numero', label: 'Pedido', alinhar: 'numero' as const, largura: 110, render: (r: any) => numDav(r.pedido_numero) }
@@ -801,10 +802,10 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
                 : r.status === 'faturada' && r.documento !== 'nfse' ? <BotaoAcao icone={Printer} titulo="Imprimir DANFE" descricao={`Abre o DANFE da ${DOC[r.documento]} em PDF numa aba nova`} onClick={() => danfe(r)} />
                 : <Vazio icone={FileCheck2} titulo="Emitir nota" />}
               {aberto(r) ? <BotaoAcao icone={Ban} titulo="Cancelar" descricao="Cancela a venda sem nota; o saldo volta aos pedidos" tom="perigo" onClick={() => executar('Cancelar venda', `Cancelar a venda ${r.numero}?${r.pedidos ? ` Os itens voltam a ficar a faturar no(s) pedido(s) ${r.pedidos}.` : ''}`, 'Cancelar venda', `/api/vendas/${r.id}/cancelar`, 'POST', true, () => setOk(`Venda ${r.numero} cancelada.`))} />
-                : r.status === 'faturada' && r.situacao_nota === 'autorizada' ? <BotaoAcao icone={HandCoins} titulo="Conciliação financeira" descricao={`Envia à SEFAZ o evento EConf com os pagamentos já vencidos da ${DOC[r.documento]}`} onClick={() => executar('Conciliação financeira', `Enviar a conciliação financeira (EConf) dos pagamentos já vencidos da ${DOC[r.documento]} da venda ${r.numero}?`, 'Enviar EConf', `/api/vendas/${r.id}/econf`, 'POST', false, (x) => setOk(`EConf registrado: ${x.motivo}`))} />
+                : r.status === 'faturada' && r.documento !== 'nfse' && r.situacao_nota === 'autorizada' ? <BotaoAcao icone={HandCoins} titulo="Conciliação financeira" descricao={`Envia à SEFAZ o evento EConf com os pagamentos já vencidos da ${DOC[r.documento]}`} onClick={() => executar('Conciliação financeira', `Enviar a conciliação financeira (EConf) dos pagamentos já vencidos da ${DOC[r.documento]} da venda ${r.numero}?`, 'Enviar EConf', `/api/vendas/${r.id}/econf`, 'POST', false, (x) => setOk(`EConf registrado: ${x.motivo}`))} />
                 : <Vazio icone={Ban} titulo="Cancelar" />}
-              {r.status === 'faturada' && r.documento !== 'nfse' && ['autorizada', 'cancelada'].includes(r.situacao_nota)
-                ? <BotaoAcao icone={XCircle} titulo="Cancelar nota" rotulo="Canc. NF" descricao={`Cancela a ${DOC[r.documento]} na SEFAZ (pede a justificativa); a venda fica cancelada e os itens voltam aos pedidos e ao estoque`} tom="perigo" onClick={() => setCancelaNota({ r, justificativa: '' })} />
+              {r.status === 'faturada' && (r.documento === 'nfse' ? ['cancelada'] : ['autorizada', 'cancelada']).includes(r.situacao_nota)
+                ? <BotaoAcao icone={XCircle} titulo="Cancelar nota" rotulo="Canc. NF" descricao={r.situacao_nota === 'cancelada' ? `A ${DOC[r.documento]} já foi cancelada: marca a venda como cancelada e os itens voltam aos pedidos e ao estoque` : `Cancela a ${DOC[r.documento]} na SEFAZ (pede a justificativa); a venda fica cancelada e os itens voltam aos pedidos e ao estoque`} tom="perigo" onClick={() => setCancelaNota({ r, justificativa: '' })} />
                 : <Vazio icone={XCircle} titulo="Cancelar nota" rotulo="Canc. NF" />}
               <SeparadorAcoes />
               <BotaoAcao icone={aberto(r) || r.status === 'rejeitada' ? Pencil : Eye} titulo={aberto(r) || r.status === 'rejeitada' ? 'Editar' : 'Consultar'} descricao="Abre a venda" onClick={() => abrir(r.id)} />
@@ -861,7 +862,7 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
         <ConfirmDialog
           titulo={`Cancelar ${DOC[cancelaNota.r.documento]}`}
           mensagem={cancelaNota.r.situacao_nota === 'cancelada'
-            ? `A ${DOC[cancelaNota.r.documento]} da venda ${cancelaNota.r.numero} já foi cancelada no erp-nfe. Marcar a venda como cancelada? Os itens voltam aos pedidos e ao estoque.`
+            ? `A ${DOC[cancelaNota.r.documento]} da venda ${cancelaNota.r.numero} já foi cancelada no ${cancelaNota.r.documento === 'nfse' ? 'erp-nfs' : 'erp-nfe'}. Marcar a venda como cancelada? Os itens voltam aos pedidos e ao estoque.`
             : `Cancelar a ${DOC[cancelaNota.r.documento]} da venda ${cancelaNota.r.numero} (${moeda(cancelaNota.r.valor_total)}) na SEFAZ? Não tem volta. Prazo: ${cancelaNota.r.documento === 'nfce' ? '30 minutos' : '24 horas'} da autorização.`}
           confirmar="Cancelar nota"
           tom="perigo"

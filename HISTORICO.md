@@ -2,6 +2,11 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.16 — 2026-11-30
+
+- Vendas: nota cancelada fora do erp-vendas (NFS-e no erp-nfs, NF-e/NFC-e no erp-nfe) cancela a venda sozinha ao abrir a lista e na rodada de 1 minuto das telas: os itens voltam aos pedidos e ao estoque e o título é cancelado no financeiro.
+- Vendas: selo "Nota cancelada" na Situação quando a venda não pôde ser acertada sozinha (ex.: parcela já recebida); a ação "Cancelar nota" vale também para a NFS-e já cancelada no erp-nfs e mostra o motivo.
+
 ## 0.1.15 — 2026-11-29
 
 - Menu Fiscal: opção "NFS-e" que abre o erp-nfs numa aba nova, já logado e na tela de Notas (token de 5 min no hash, como a opção NFe; usa NFS_URL e NFS_SECRET).

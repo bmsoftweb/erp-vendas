@@ -10,9 +10,9 @@ import { atenderRe, obsFiscoRe } from './requisicoes.js';
 import { pafUf } from './acessoErp.js';
 import { ehVenda } from '../lib/modelo.js';
 import { TPAG } from '../lib/parcelas.js';
-import { baixarEstoque, estornarCancelados } from './estoque.js';
-import { atualizarPedidos } from './vendas.js';
-import { cancelarTitulo, gerarTitulo, podeCancelarTitulo } from './financ.js';
+import { baixarEstoque } from './estoque.js';
+import { acertarNotasCanceladas, acertarVendaCancelada } from './vendas.js';
+import { gerarTitulo, podeCancelarTitulo } from './financ.js';
 
 /**
  * Emissão da nota da venda pelos concentradores do erp-nfe (NF-e/NFC-e) e do erp-nfs (NFS-e).
@@ -496,7 +496,10 @@ export function createNotasRouter() {
     return { modelo: dados.modelo, totais: dados.totais, itens: dados.itens };
   }));
 
-  r.post('/nfce/contingencia', rota(async (_req, _res, s) => transmitirContingencias(empresaDa(s), Number(s.userId) || undefined)));
+  r.post('/nfce/contingencia', rota(async (_req, _res, s) => {
+    await acertarNotasCanceladas(empresaDa(s)); // nota cancelada no erp-nfe/erp-nfs: a venda acompanha em até 1 min
+    return transmitirContingencias(empresaDa(s), Number(s.userId) || undefined);
+  }));
 
   r.post('/vendas/:id/emitir', rota(async (req, _res, s) => emitirVenda(req.params.id, empresaDa(s), Number(s.userId))));
 
@@ -538,7 +541,8 @@ export function createNotasRouter() {
 
   /**
    * Cancelamento da NF-e/NFC-e da venda (110111) pelo erp-nfe: a venda fica cancelada, os itens voltam a faturar nos
-   * pedidos e ao estoque. Nota já cancelada fora daqui (tela do erp-nfe) só acerta a venda, sem evento.
+   * pedidos e ao estoque. Nota já cancelada fora daqui (tela do erp-nfe ou do erp-nfs) só acerta a venda, sem evento;
+   * a NFS-e só é cancelada pelo erp-nfs.
    * Prazo: NFC-e 30 min (RICMS/SC Anexo 11, art. 106); NF-e 24 h, conferido pela SEFAZ.
    */
   r.post('/vendas/:id/cancelar-nota', rota(async (req, _res, s) => {
@@ -546,17 +550,18 @@ export function createNotasRouter() {
     const uid = Number(s.userId);
     const justificativa = String(req.body?.justificativa ?? '').trim();
     const [[n]]: any = await pool.query(
-      `SELECT v.numero, nd.chave, nd.situacao, nd.protocolo, nd.modelo,
+      `SELECT v.numero, nd.chave, COALESCE(nd.situacao, ns.situacao) AS situacao, nd.protocolo, nd.modelo, ns.id AS nfse,
               SUBSTRING(REGEXP_SUBSTR(nd.xml_protocolo, '<dhRecbto>[^<]+'), 11) AS autorizacao
-         FROM ven_vendas v JOIN nfe_documentos nd ON nd.id = v.nfe_documento_id
-        WHERE v.id = ? AND v.empresa_id = ? AND v.status = 'faturada'`,
+         FROM ven_vendas v LEFT JOIN nfe_documentos nd ON nd.id = v.nfe_documento_id LEFT JOIN nfs_notas ns ON ns.id = v.nfs_nota_id
+        WHERE v.id = ? AND v.empresa_id = ? AND v.status = 'faturada' AND (nd.id IS NOT NULL OR ns.id IS NOT NULL)`,
       [req.params.id, empresa],
     );
-    if (!n) falha('Venda faturada com NF-e/NFC-e não encontrada.', 404);
+    if (!n) falha('Venda faturada com nota não encontrada.', 404);
+    if (n.nfse && n.situacao !== 'cancelada') falha('A NFS-e é cancelada pelo erp-nfs (menu Fiscal › NFS-e); depois de cancelada lá, volte aqui para acertar a venda.');
     if (n.situacao === 'contingencia') falha('Esta NFC-e foi emitida em contingência e ainda não foi autorizada. O cancelamento só é possível depois da autorização.');
     if (!['autorizada', 'cancelada'].includes(n.situacao)) falha(`Nota ${n.situacao}: só nota autorizada pode ser cancelada.`);
     await podeCancelarTitulo(empresa, Number(req.params.id)); // parcela já recebida no financeiro: estorne a baixa lá antes
-    let motivo = 'Nota já estava cancelada no erp-nfe';
+    let motivo = `Nota já estava cancelada no ${n.nfse ? 'erp-nfs' : 'erp-nfe'}`;
     if (n.situacao === 'autorizada') {
       if (justificativa.length < 15 || justificativa.length > 255) falha('A justificativa do cancelamento precisa ter de 15 a 255 caracteres.');
       const autorizada = Date.parse(n.autorizacao);
@@ -568,14 +573,7 @@ export function createNotasRouter() {
       if (status >= 400 || !dados?.sucesso) falha(mensagemDe({ error: dados?.error || `${dados?.cStat ?? ''} - ${dados?.xMotivo ?? 'Cancelamento recusado'}` }, status));
       motivo = `${dados.cStat} - ${dados.xMotivo}`;
     }
-    await transacao(async (c) => {
-      await c.query("UPDATE ven_vendas SET status = 'cancelada', cancelado_em = NOW() WHERE id = ?", [req.params.id]);
-      const [davs]: any = await c.query('SELECT DISTINCT di.dav_id FROM ven_venda_itens vi JOIN ven_dav_itens di ON di.id = vi.dav_item_id WHERE vi.venda_id = ?', [req.params.id]);
-      await atualizarPedidos(c, davs.map((d: any) => d.dav_id));
-    });
-    // Se o estorno falhar aqui, a próxima venda ou o Menu Fiscal do erp-pdv estornam
-    await estornarCancelados(empresa).catch((e) => console.error('Estorno do estoque do cancelamento:', e));
-    await cancelarTitulo(empresa, Number(req.params.id), `Venda ${n.numero}: nota cancelada${justificativa ? ` (${justificativa})` : ''}`);
+    await acertarVendaCancelada(empresa, Number(req.params.id), n.numero, justificativa);
     return { motivo };
   }));
 
