@@ -634,5 +634,14 @@ export function createNotasRouter() {
     return { url: `${url!.replace(/\/$/, '')}/#${new URLSearchParams({ sso: tokenPara(segredo, uid, emit.id) })}` };
   }));
 
+  /** Link para abrir os Produtos do erp-estoque já logado (opção "Produtos" do menu): mesmo token, na mesma empresa */
+  r.get('/estoque-link', rota(async (_req, _res, s) => {
+    const url = process.env.ESTOQUE_URL;
+    const segredo = process.env.ESTOQUE_SECRET || '';
+    if (!url || segredo.length < 32) falha('Integração com o erp-estoque não configurada (ESTOQUE_URL e ESTOQUE_SECRET no .env).', 503);
+    const sso = tokenPara(segredo, Number(s.userId), empresaDa(s));
+    return { url: `${url!.replace(/\/$/, '')}/api/entrar?${new URLSearchParams({ sso, ir: 'produtos' })}` };
+  }));
+
   return r;
 }

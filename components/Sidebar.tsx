@@ -3,7 +3,7 @@ import React, { useLayoutEffect, useState } from 'react';
 import { usePathname, useRouter } from '@/lib/nav';
 import Link from '@/lib/link';
 import {
-  FileText, ClipboardList, Receipt, ShoppingBag, Scale, FileCheck2, FileSignature, ExternalLink,
+  FileText, ClipboardList, Receipt, Package, ShoppingBag, Scale, FileCheck2, FileSignature, ExternalLink,
   LogOut, Menu, X, User, Sun, Moon, ChevronLeft, ChevronRight, ShoppingCart, Users, Contact, Inbox, type LucideIcon,
 } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
@@ -32,6 +32,7 @@ const GRUPOS: { titulo: string; itens: Item[] }[] = [
     titulo: 'Cadastros',
     itens: [
       { name: 'Pessoas', icon: Contact, href: '/pessoas' },
+      { name: 'Produtos', icon: Package, externo: '/api/estoque-link' },
       { name: 'Naturezas de operação', icon: Scale, href: '/naturezas' },
       { name: 'Vendedores', icon: Users, href: '/vendedores' },
     ],

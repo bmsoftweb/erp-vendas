@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.17 — 2026-11-30
+
+- Menu Cadastros: opção "Produtos" que abre a tela de produtos do erp-estoque numa aba nova, já logado na mesma empresa (token de 5 min, como NFe/NFS-e; usa ESTOQUE_URL e ESTOQUE_SECRET = SESSION_SECRET do erp-estoque).
+
 ## 0.1.16 — 2026-11-30
 
 - Vendas: nota cancelada fora do erp-vendas (NFS-e no erp-nfs, NF-e/NFC-e no erp-nfe) cancela a venda sozinha ao abrir a lista e na rodada de 1 minuto das telas: os itens voltam aos pedidos e ao estoque e o título é cancelado no financeiro.
