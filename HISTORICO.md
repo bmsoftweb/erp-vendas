@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.15 — 2026-11-29
+
+- Menu Fiscal: opção "NFS-e" que abre o erp-nfs numa aba nova, já logado e na tela de Notas (token de 5 min no hash, como a opção NFe; usa NFS_URL e NFS_SECRET).
+
 ## 0.1.14 — 2026-11-29
 
 - Pessoas: lupa no Logradouro que procura o CEP pela UF, cidade e rua (ViaCEP). Com o número preenchido, escolhe sozinha o CEP da faixa dele; senão mostra a lista da rua (faixas primeiro). Resolve o CEP genérico de cidade com CEP por rua, recusado na NFS-e (E0240).

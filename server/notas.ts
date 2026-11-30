@@ -626,5 +626,15 @@ export function createNotasRouter() {
   r.get('/nfe-link', rota(async (_req, _res, s) => linkNfe(s)));
   r.get('/vendas/:id/nfe-link', rota(async (req, _res, s) => linkNfe(s, req.params.id)));
 
+  /** Link para abrir o erp-nfs já logado (opção "NFS-e" do menu), com o mesmo token de 5 min no hash */
+  r.get('/nfs-link', rota(async (_req, _res, s) => {
+    const url = process.env.NFS_URL;
+    const segredo = process.env.NFS_SECRET || '';
+    if (!url || segredo.length < 32) falha('Integração com o erp-nfs não configurada (NFS_URL e NFS_SECRET no .env).', 503);
+    const uid = Number(s.userId);
+    const emit = await emitenteDe('nfs', uid, empresaDa(s));
+    return { url: `${url!.replace(/\/$/, '')}/#${new URLSearchParams({ sso: tokenPara(segredo, uid, emit.id) })}` };
+  }));
+
   return r;
 }

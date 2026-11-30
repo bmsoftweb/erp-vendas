@@ -3,7 +3,7 @@ import React, { useLayoutEffect, useState } from 'react';
 import { usePathname, useRouter } from '@/lib/nav';
 import Link from '@/lib/link';
 import {
-  FileText, ClipboardList, Receipt, ShoppingBag, Scale, FileCheck2, ExternalLink,
+  FileText, ClipboardList, Receipt, ShoppingBag, Scale, FileCheck2, FileSignature, ExternalLink,
   LogOut, Menu, X, User, Sun, Moon, ChevronLeft, ChevronRight, ShoppingCart, Users, Contact, Inbox, type LucideIcon,
 } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
@@ -40,6 +40,7 @@ const GRUPOS: { titulo: string; itens: Item[] }[] = [
     titulo: 'Fiscal',
     itens: [
       { name: 'NFe', icon: FileCheck2, externo: '/api/nfe-link' },
+      { name: 'NFS-e', icon: FileSignature, externo: '/api/nfs-link' },
     ],
   },
 ];
