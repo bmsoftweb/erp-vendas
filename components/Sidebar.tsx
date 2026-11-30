@@ -43,8 +43,8 @@ const GRUPOS: { titulo: string; itens: Item[] }[] = [
   {
     titulo: 'Fiscal',
     itens: [
-      { name: 'NFe', icon: FileCheck2, externo: '/api/nfe-link' },
-      { name: 'NFS-e', icon: FileSignature, externo: '/api/nfs-link' },
+      { name: 'NFe', icon: FileCheck2, externo: '/api/nfe-link', sigla: 'NFE' },
+      { name: 'NFS-e', icon: FileSignature, externo: '/api/nfs-link', sigla: 'NFS' },
     ],
   },
 ];
@@ -69,14 +69,14 @@ export default function Sidebar({ userName }: SidebarProps) {
   const { theme, toggleTheme } = useTheme();
 
   /** Abre outro app já logado (aba aberta no clique, para o navegador não bloquear) */
-  const abrirExterno = async (rotaApi: string, sigla?: string) => {
+  const abrirExterno = async (rotaApi: string, sigla?: string, titulo?: string) => {
     setMobileAberto(false);
     // Dentro do Master (iframe): ele abre o módulo numa aba dele; o link só vai para o endereço do Master (MASTER_URL)
     if (sigla && window.parent !== window) {
       try {
         const { url, masters } = await api<{ url: string; masters?: string[] }>(rotaApi);
         if (masters?.length) {
-          for (const m of masters) window.parent.postMessage({ tipo: 'bm:abrir-modulo', sigla, url }, m);
+          for (const m of masters) window.parent.postMessage({ tipo: 'bm:abrir-modulo', sigla, titulo, url }, m);
           return;
         }
       } catch (e: any) {
@@ -167,7 +167,7 @@ export default function Sidebar({ userName }: SidebarProps) {
                 </div>
               );
               return externo ? (
-                <button key={externo} type="button" onClick={() => abrirExterno(externo, sigla)} title={name} data-dica-desc="Abre numa nova aba" className={classe}>
+                <button key={externo} type="button" onClick={() => abrirExterno(externo, sigla, name)} title={name} data-dica-desc="Abre numa nova aba" className={classe}>
                   {miolo}
                   {!rec && <ExternalLink className="absolute right-4 w-3 h-3 text-stone-300 dark:text-stone-600 group-hover:text-blue-500" />}
                 </button>

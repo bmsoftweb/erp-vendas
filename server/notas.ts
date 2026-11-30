@@ -598,6 +598,9 @@ export function createNotasRouter() {
     res.send(Buffer.from(await resp.arrayBuffer()));
   }));
 
+  /** Endereços do Master (MASTER_URL): dentro dele, a tela manda o link só para lá, que abre o app numa aba dele */
+  const masters = () => (process.env.MASTER_URL || '').split(',').map((m) => m.trim()).filter(Boolean).map((m) => new URL(m).origin);
+
   /**
    * Link para abrir o erp-nfe já logado (opção "NFe" do menu) ou já na nota de uma venda (botão "NFe").
    * Leva um token de 5 min no hash (não vai para logs de servidor); o erp-nfe troca por uma sessão e limpa a barra.
@@ -619,7 +622,7 @@ export function createNotasRouter() {
       ? await pool.query('SELECT chave FROM nfe_documentos WHERE empresa_id = ? AND referencia = ? LIMIT 1', [emit.id, `VENDA-${v.id}`])
       : [[]];
     const hash = new URLSearchParams({ sso: tokenPara(segredo, uid, emit.id), ...(n?.chave && { chave: n.chave }) });
-    return { url: `${url!.replace(/\/$/, '')}/#${hash}`, temNota: !!n?.chave };
+    return { url: `${url!.replace(/\/$/, '')}/#${hash}`, temNota: !!n?.chave, masters: masters() };
   }
   r.get('/nfe-link', rota(async (_req, _res, s) => linkNfe(s)));
   r.get('/vendas/:id/nfe-link', rota(async (req, _res, s) => linkNfe(s, req.params.id)));
@@ -631,7 +634,7 @@ export function createNotasRouter() {
     if (!url || segredo.length < 32) falha('Integração com o erp-nfs não configurada (NFS_URL e NFS_SECRET no .env).', 503);
     const uid = Number(s.userId);
     const emit = await emitenteDe('nfs', uid, empresaDa(s));
-    return { url: `${url!.replace(/\/$/, '')}/#${new URLSearchParams({ sso: tokenPara(segredo, uid, emit.id) })}` };
+    return { url: `${url!.replace(/\/$/, '')}/#${new URLSearchParams({ sso: tokenPara(segredo, uid, emit.id) })}`, masters: masters() };
   }));
 
   /** Link para abrir os Produtos do erp-estoque já logado (opção "Produtos" do menu): mesmo token, na mesma empresa */
@@ -640,9 +643,7 @@ export function createNotasRouter() {
     const segredo = process.env.ESTOQUE_SECRET || '';
     if (!url || segredo.length < 32) falha('Integração com o erp-estoque não configurada (ESTOQUE_URL e ESTOQUE_SECRET no .env).', 503);
     const sso = tokenPara(segredo, Number(s.userId), empresaDa(s));
-    // masters: para onde a tela pode mandar o link quando está dentro do Master (abre lá como aba do módulo)
-    const masters = (process.env.MASTER_URL || '').split(',').map((m) => m.trim()).filter(Boolean).map((m) => new URL(m).origin);
-    return { url: `${url!.replace(/\/$/, '')}/api/entrar?${new URLSearchParams({ sso, ir: 'produtos' })}`, masters };
+    return { url: `${url!.replace(/\/$/, '')}/api/entrar?${new URLSearchParams({ sso, ir: 'produtos' })}`, masters: masters() };
   }));
 
   return r;

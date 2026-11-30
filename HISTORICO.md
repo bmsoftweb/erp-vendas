@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.19 — 2026-11-30
+
+- Menu Fiscal › NFe e NFS-e dentro do Master: abrem o erp-nfe e o erp-nfs numa aba do Master, já logados, como a opção Produtos; fora do Master continuam numa aba do navegador.
+
 ## 0.1.18 — 2026-11-30
 
 - Menu Cadastros › Produtos dentro do Master: pede ao Master (postMessage só para o endereço do MASTER_URL) que abra o erp-estoque numa aba dele, já em Produtos; fora do Master continua abrindo numa aba do navegador.
