@@ -118,8 +118,8 @@ export async function lerDav(c: PoolConnection, b: any, empresa: number, troco =
 
   const condicao_pagamento_id = idOuNull(b?.condicao_pagamento_id);
   if (condicao_pagamento_id) {
-    const [[cp]]: any = await c.query('SELECT 1 FROM crm_condicoes_pagamento WHERE id = ? AND empresa_id = ?', [condicao_pagamento_id, empresa]);
-    if (!cp) falha('Condição de pagamento inválida.');
+    const [[cp]]: any = await c.query('SELECT 1 FROM ven_planos_pagamento WHERE id = ? AND empresa_id = ?', [condicao_pagamento_id, empresa]);
+    if (!cp) falha('Plano de pagamento inválido.');
   }
   const vendedor_id = idOuNull(b?.vendedor_id);
   if (vendedor_id) {

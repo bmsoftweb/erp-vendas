@@ -187,7 +187,11 @@ export function gtinPublico(codigo: unknown): string | null {
   const restrito = (prefixo >= 20 && prefixo <= 29) || (prefixo >= 40 && prefixo <= 49) || (prefixo >= 200 && prefixo <= 299);
   return restrito ? null : g;
 }
-const docDe = (p: any) => (digitos(p.cpf_cnpj).length === 11 ? { cpf: digitos(p.cpf_cnpj) } : { cnpj: digitos(p.cpf_cnpj) });
+// Sem CPF/CNPJ, o documento estrangeiro (cad_pessoas.id_estrangeiro, Requisito IV, II, a: NFC-e)
+export const docDe = (p: any) => {
+  const d = digitos(p.cpf_cnpj);
+  return d.length === 11 ? { cpf: d } : !d && p.id_estrangeiro ? { idEstrangeiro: String(p.id_estrangeiro) } : { cnpj: d };
+};
 
 /** Frete rateado pelo valor dos itens, em centavos; a sobra vai no último */
 export function ratear(total: number, pesos: number[]): number[] {

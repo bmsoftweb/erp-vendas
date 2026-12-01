@@ -4,6 +4,7 @@ import { createApoioRouter } from './apoio.js';
 import { createDavsRouter } from './davs.js';
 import { createNaturezasRouter } from './naturezas.js';
 import { createVendedoresRouter } from './vendedores.js';
+import { createPlanosRouter } from './planos.js';
 import { createPessoasRouter } from './pessoas.js';
 import { createVendasRouter } from './vendas.js';
 import { createNotasRouter } from './notas.js';
@@ -24,6 +25,7 @@ export function createApp() {
   app.use('/api', createDavsRouter());
   app.use('/api', createNaturezasRouter());
   app.use('/api', createVendedoresRouter());
+  app.use('/api', createPlanosRouter());
   app.use('/api', createPessoasRouter());
   app.use('/api', createVendasRouter());
   app.use('/api', createNotasRouter());

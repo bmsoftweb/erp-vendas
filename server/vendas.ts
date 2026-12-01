@@ -203,8 +203,8 @@ export async function faturarItens(c: PoolConnection, empresa: number, uid: numb
     if (pp.length && somaParcelas(pp.map((p: any) => p.valor)) === t.valor_total) parcelas = pp;
   }
   if (!opc.semPagamento && !parcelas.length && p0.condicao_pagamento_id) {
-    const [[cp]]: any = await c.query('SELECT prazos, forma_pagamento FROM crm_condicoes_pagamento WHERE id = ?', [p0.condicao_pagamento_id]);
-    if (cp && t.valor_total > 0) parcelas = gerarParcelas(cp.prazos, t.valor_total, hoje, cp.forma_pagamento || 'Boleto');
+    const [[cp]]: any = await c.query('SELECT * FROM ven_planos_pagamento WHERE id = ?', [p0.condicao_pagamento_id]);
+    if (cp && t.valor_total > 0) parcelas = gerarParcelas(cp.prazos, t.valor_total, hoje, cp.forma_pagamento || 'Boleto', cp);
   }
 
   const venda = await inserirNumerado(c, 'ven_vendas', {

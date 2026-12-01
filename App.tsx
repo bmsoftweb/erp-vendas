@@ -6,6 +6,7 @@ import TelaDav from './app/davs/TelaDav';
 import ImprimirDav from './app/davs/ImprimirDav';
 import Naturezas from './app/naturezas/page';
 import Vendedores from './app/vendedores/page';
+import Planos from './app/planos/page';
 import Pessoas from './app/pessoas/page';
 import Faturar from './app/faturar/page';
 import PedidosCrm from './app/crm-pedidos/page';
@@ -23,6 +24,7 @@ export const App: React.FC = () => (
       <Route path="/vendas" element={<TelaDav tipo="venda" />} />
       <Route path="/naturezas" element={<Naturezas />} />
       <Route path="/vendedores" element={<Vendedores />} />
+      <Route path="/planos" element={<Planos />} />
       <Route path="/pessoas" element={<Pessoas />} />
       <Route path="/crm-pedidos" element={<PedidosCrm />} />
     </Route>

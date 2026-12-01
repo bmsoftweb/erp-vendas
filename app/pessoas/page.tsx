@@ -229,7 +229,7 @@ export default function PessoasPage() {
           <SecaoCrm titulo="Identificação">
             <GradeCampos>
               <Campo rotulo="Tipo">
-                <select value={form.tipo_pessoa} onChange={(e) => setForm({ ...form, tipo_pessoa: e.target.value as 'F' | 'J', cpf_cnpj: '' })} className={INPUT_CLASS}>
+                <select value={form.tipo_pessoa} onChange={(e) => setForm({ ...form, tipo_pessoa: e.target.value as 'F' | 'J', cpf_cnpj: '', ...('id_estrangeiro' in form && { id_estrangeiro: '' }) })} className={INPUT_CLASS}>
                   <option value="J">Jurídica</option>
                   <option value="F">Física</option>
                 </select>
@@ -238,6 +238,18 @@ export default function PessoasPage() {
                 <input autoFocus={!form.id} inputMode="numeric" value={mascaraDocumento(doc)} onFocus={sel} onChange={(e) => muda('cpf_cnpj', so(e.target.value, pf ? 11 : 14))} className={INPUT_CLASS} />
                 {docRuim && <span className="text-[11px] font-medium text-rose-600">{doc.length === (pf ? 11 : 14) ? 'Dígitos não conferem' : 'Incompleto'}</span>}
               </Campo>
+              {pf && (
+                <Campo rotulo="Documento estrangeiro" dica="Consumidor estrangeiro sem CPF (passaporte etc.): a NFC-e sai com este documento. Deixe o CPF em branco.">
+                  <input
+                    maxLength={20}
+                    disabled={!!doc}
+                    value={form.id_estrangeiro ?? ''}
+                    onFocus={sel}
+                    onChange={(e) => muda('id_estrangeiro', e.target.value.replace(/[^A-Za-z0-9./-]/g, '').toUpperCase())}
+                    className={INPUT_CLASS}
+                  />
+                </Campo>
+              )}
               <Campo rotulo={pf ? 'Nome' : 'Razão social'} span={2}>{texto('nome', 50, { required: true })}</Campo>
               {!pf && <Campo rotulo="Nome fantasia" span={2}>{texto('nome_fantasia', 150)}</Campo>}
               <Campo rotulo="Código" dica="Código interno ou do ERP">{texto('codigo', 20)}</Campo>

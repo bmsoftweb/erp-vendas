@@ -1,6 +1,11 @@
 // ICMS do item pelo grupo tributário. Rodar:  npx tsx --env-file=.env server/notas.test.ts
 import assert from 'node:assert/strict';
-import { comST, gtinPublico, icmsDoItem } from './notas.js';
+import { comST, docDe, gtinPublico, icmsDoItem } from './notas.js';
+
+// Destinatário: CPF, CNPJ ou, sem eles, o documento estrangeiro (Requisito IV, II, a)
+assert.deepEqual(docDe({ cpf_cnpj: '52998224725', id_estrangeiro: 'X1' }), { cpf: '52998224725' });
+assert.deepEqual(docDe({ cpf_cnpj: null, id_estrangeiro: 'AB123456' }), { idEstrangeiro: 'AB123456' });
+assert.deepEqual(docDe({ cpf_cnpj: '11222333000181' }), { cnpj: '11222333000181' });
 
 const rot = 'Item 1 (LAMINA)';
 // Grupo "Laminas" do banco: CSOSN 101 com 5% de crédito e CST 00

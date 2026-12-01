@@ -11,7 +11,7 @@ export function createApoioRouter() {
   r.get('/apoio', rota(async (_req, _res, s) => {
     const e = empresaDa(s);
     const [naturezas] = await pool.query('SELECT id, descricao, documento, cfop_estadual FROM ven_naturezas_operacao WHERE empresa_id = ? AND ativo = 1 ORDER BY descricao', [e]);
-    const [condicoes] = await pool.query('SELECT id, nome, prazos, forma_pagamento FROM crm_condicoes_pagamento WHERE empresa_id = ? AND ativo = 1 ORDER BY nome', [e]);
+    const [condicoes] = await pool.query('SELECT id, nome, prazos, forma_pagamento, dia_fixo, dia_vencimento, carencia_dias, mesmo_dia FROM ven_planos_pagamento WHERE empresa_id = ? AND ativo = 1 ORDER BY nome', [e]);
     const [vendedores]: any = await pool.query('SELECT id, nome, usuario_id FROM cad_vendedores WHERE empresa_id = ? AND ativo = 1 ORDER BY nome', [e]);
     // Intermediadores (cadastro do erp-pdv): P de pagamento nas parcelas, T da transação na venda
     const [intermediadores] = await pool.query('SELECT id, codigo, tipo, nome_fantasia, cnpj FROM cad_intermediadores WHERE empresa_id = ? AND ativo = 1 ORDER BY codigo', [e]);

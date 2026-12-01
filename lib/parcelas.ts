@@ -1,6 +1,7 @@
 /**
- * Parcelas da proposta a partir da condição de pagamento (Cadastros › Condições de Pagamento).
- * Usado no editor (gera as parcelas) e no servidor (confere a soma). Teste: npx tsx src/utils/parcelas.test.ts
+ * Parcelas a partir do plano de pagamento (Cadastros › Planos de pagamento, ven_planos_pagamento).
+ * Usado na tela (gera as parcelas) e no servidor (confere a soma e fatura). Teste: npx tsx lib/parcelas.test.ts
+ * A mesma regra está no src/utils/parcelas.ts do erp-crm: mudar lá também.
  */
 
 /**
@@ -44,6 +45,45 @@ export function somarDias(iso: string, dias: number): string {
   return `${r.getFullYear()}-${String(r.getMonth() + 1).padStart(2, '0')}-${String(r.getDate()).padStart(2, '0')}`;
 }
 
+/** Data + n meses no dia pedido (o da data, se não vier); dia que não existe no mês vira o último (31 → 28/02) */
+export function somarMeses(iso: string, meses: number, dia?: number): string {
+  const [a, m, d] = iso.slice(0, 10).split('-').map(Number);
+  const alvo = new Date(a, m - 1 + meses, 1);
+  const ultimo = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
+  return `${alvo.getFullYear()}-${String(alvo.getMonth() + 1).padStart(2, '0')}-${String(Math.min(dia ?? d, ultimo)).padStart(2, '0')}`;
+}
+
+/** Regra de vencimento do plano (colunas de ven_planos_pagamento; aceita 0/1 do banco) */
+export interface RegraPlano {
+  dia_fixo?: unknown;
+  dia_vencimento?: unknown;
+  carencia_dias?: unknown;
+  mesmo_dia?: unknown;
+}
+
+/** Prazos de 30 em 30 dias (0/30/60, 30/60/90...): só neles vale o "mesmo dia do mês" */
+export const de30em30 = (dias: number[]) => dias.every((d) => d % 30 === 0);
+
+/**
+ * Vencimento de cada prazo:
+ * - dia fixo: entrada (prazo 0) na data da venda; a 1ª parcela a prazo no primeiro dia fixo que fique a pelo menos
+ *   a carência da venda, e as seguintes no mesmo dia, nos meses que os prazos pedem (30/60/90 = 1 mês entre elas);
+ * - mesmo dia (prazos de 30 em 30): o dia da venda, mês a mês (15/01 → 15/02, 15/03; 31/01 → 28/02);
+ * - senão: data da venda + dias.
+ */
+export function vencimentos(dias: number[], baseIso: string, regra: RegraPlano = {}): string[] {
+  const dia = Number(regra.dia_vencimento);
+  if (Number(regra.dia_fixo) && dia >= 1 && dia <= 31) {
+    const minimo = somarDias(baseIso, Number(regra.carencia_dias) || 0);
+    const noMes = somarMeses(minimo, 0, dia);
+    const primeira = noMes >= minimo ? noMes : somarMeses(minimo, 1, dia);
+    const p0 = dias.find((d) => d > 0) ?? 0;
+    return dias.map((d) => (d === 0 ? baseIso.slice(0, 10) : somarMeses(primeira, Math.round((d - p0) / 30), dia)));
+  }
+  if (Number(regra.mesmo_dia) && de30em30(dias)) return dias.map((d) => somarMeses(baseIso, d / 30));
+  return dias.map((d) => somarDias(baseIso, d));
+}
+
 /** Divide o total em partes iguais (em centavos); a diferença do arredondamento vai na última */
 export function dividirValor(total: number, partes: number): number[] {
   const cent = Math.round(total * 100);
@@ -51,11 +91,12 @@ export function dividirValor(total: number, partes: number): number[] {
   return Array.from({ length: partes }, (_, i) => (i === partes - 1 ? cent - cada * (partes - 1) : cada) / 100);
 }
 
-/** Uma parcela por prazo, vencendo em base + prazo, com a forma padrão da condição */
-export function gerarParcelas(prazos: string | null | undefined, total: number, baseIso: string, forma: string): Parcela[] {
+/** Uma parcela por prazo, com a forma padrão do plano; o vencimento segue a regra do plano (vencimentos) */
+export function gerarParcelas(prazos: string | null | undefined, total: number, baseIso: string, forma: string, regra?: RegraPlano): Parcela[] {
   const dias = prazosDe(prazos);
   const valores = dividirValor(total, dias.length);
-  return dias.map((d, i) => ({ numero: i + 1, vencimento: somarDias(baseIso, d), forma_pagamento: forma, valor: valores[i] }));
+  const venc = vencimentos(dias, baseIso, regra);
+  return dias.map((_, i) => ({ numero: i + 1, vencimento: venc[i], forma_pagamento: forma, valor: valores[i] }));
 }
 
 /** Soma em centavos (evita 0,1 + 0,2) */

@@ -12,6 +12,21 @@ import { documentoValido } from '../lib/documento.js';
 const UFS = 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO EX'.split(' ');
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** Documento estrangeiro (PAF-NFC-e, Requisito IV, II, a): pessoa física sem CPF; 5 a 20 caracteres, como o idEstrangeiro da NF-e */
+function idEstrangeiro(v: unknown, tipo: 'F' | 'J', cpf: string | null) {
+  const d = String(v ?? '').trim().toUpperCase();
+  if (!d) return null;
+  if (tipo !== 'F' || cpf) falha('Documento estrangeiro só para pessoa física sem CPF.');
+  if (!/^[A-Z0-9./-]{5,20}$/.test(d)) falha('Documento estrangeiro: de 5 a 20 caracteres (letras, números, ponto, barra ou hífen).');
+  return d;
+}
+
+/** Sem o script do documento estrangeiro, a gravação com ele explica o que falta */
+const semColuna = (e: any) =>
+  e?.code === 'ER_BAD_FIELD_ERROR' && /id_estrangeiro/.test(e.message)
+    ? falha('Falta criar a coluna do documento estrangeiro: rode o script extras/2026-11-30_pessoas_id_estrangeiro.sql.')
+    : Promise.reject(e);
+
 /** Corpo da tela → colunas de cad_pessoas, validado (só as colunas desta tela: o resto do cadastro fica como está) */
 function lerPessoa(b: any) {
   const texto = (campo: string, rotulo: string, max: number) => {
@@ -88,6 +103,8 @@ function lerPessoa(b: any) {
     ...(b && 'clube_desconto' in b && { clube_desconto: sim('clube_desconto') }),
     // Coluna do SQL do B2B (erp-b2b/extras/2026-11-24_b2b_cliente_liberado.sql): só vai quando a tela manda
     ...(b && 'b2b_liberado' in b && { b2b_liberado: sim('b2b_liberado') }),
+    // Coluna do SQL extras/2026-11-30_pessoas_id_estrangeiro.sql: só vai quando a tela manda
+    ...(b && 'id_estrangeiro' in b && { id_estrangeiro: idEstrangeiro(b.id_estrangeiro, tipo_pessoa, cpf_cnpj) }),
     bloqueado,
     motivo_bloqueio: bloqueado ? texto('motivo_bloqueio', 'Motivo do bloqueio', 200) : null,
     observacoes: texto('observacoes', 'Observações', 65535),
@@ -171,7 +188,7 @@ export function createPessoasRouter() {
   r.post('/pessoas', rota(async (req, _res, s) => {
     const grupo = grupoDa(s);
     const p = await pessoaDaTela(req.body, grupo);
-    const [res]: any = await pool.query('INSERT INTO cad_pessoas SET ?', [{ ...p, grupo_id: grupo, criado_por: s.userId ?? null, atualizado_por: s.userId ?? null }]);
+    const [res]: any = await pool.query('INSERT INTO cad_pessoas SET ?', [{ ...p, grupo_id: grupo, criado_por: s.userId ?? null, atualizado_por: s.userId ?? null }]).catch(semColuna);
     return { id: res.insertId };
   }));
 
@@ -182,7 +199,7 @@ export function createPessoasRouter() {
       { ...p, atualizado_por: s.userId ?? null },
       req.params.id,
       grupo,
-    ]);
+    ]).catch(semColuna);
     if (!res.affectedRows) falha('Pessoa não encontrada.', 404);
   }));
 

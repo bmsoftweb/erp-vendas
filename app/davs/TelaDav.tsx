@@ -14,7 +14,7 @@ import { Toggle } from '@/components/Toggle';
 import { api, dataBr, docBr, hojeIso, moeda, numDav, qtd } from '@/lib/api';
 import { totais, totalItem } from '@/lib/totais';
 import { ehVenda } from '@/lib/modelo';
-import { FORMAS_PAGAMENTO, gerarParcelas, somaParcelas, somarDias } from '@/lib/parcelas';
+import { FORMAS_PAGAMENTO, gerarParcelas, somaParcelas, somarDias, type RegraPlano } from '@/lib/parcelas';
 import { mascaraDocumento } from '@/lib/documento';
 import { usePafUf } from '@/lib/paf';
 
@@ -56,7 +56,7 @@ interface Dav {
 const TIPO_LOG = { I: 'Inclusão', A: 'Alteração', E: 'Exclusão' };
 interface Apoio {
   naturezas: { id: number; descricao: string; documento: string; cfop_estadual: string | null }[];
-  condicoes: { id: number; nome: string; prazos: string; forma_pagamento: string }[];
+  condicoes: ({ id: number; nome: string; prazos: string; forma_pagamento: string } & RegraPlano)[];
   vendedores: { id: number; nome: string }[];
   /** Cadastro do erp-pdv: P pagamento, T transação */
   intermediadores: Intermediador[];
@@ -265,7 +265,7 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
     const c = apoio?.condicoes.find((x) => x.id === Number(form?.condicao_pagamento_id));
     if (!form) return;
     if (!t.valor_total) return setAviso('Inclua os itens antes de gerar as parcelas.');
-    muda('parcelas', gerarParcelas(c?.prazos ?? '0', t.valor_total, form.data_emissao || hojeIso(), c?.forma_pagamento || 'Dinheiro'));
+    muda('parcelas', gerarParcelas(c?.prazos ?? '0', t.valor_total, form.data_emissao || hojeIso(), c?.forma_pagamento || 'Dinheiro', c));
   };
 
   /** Resultado da emissão: autorizada, em contingência, rejeitada ou sem resposta */
@@ -451,7 +451,7 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
                     </div>
                   </Campo>
                 )}
-                <Campo rotulo="Condição de pagamento">
+                <Campo rotulo="Plano de pagamento">
                   <select value={form.condicao_pagamento_id} onChange={(e) => muda('condicao_pagamento_id', Number(e.target.value) || '')} className={INPUT_CLASS}>
                     <option value="">—</option>
                     {apoio?.condicoes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
@@ -576,7 +576,7 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
               titulo="Pagamento"
               direita={editavel && (
                 <div className="flex gap-1">
-                  <button type="button" onClick={gerar} className="px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer">Gerar pela condição</button>
+                  <button type="button" onClick={gerar} className="px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer">Gerar pelo plano</button>
                   <button type="button" onClick={() => muda('parcelas', [...form.parcelas, { vencimento: form.data_emissao, forma_pagamento: 'Boleto', valor: Math.max(difParcelas || t.valor_total - somaParc, 0) }])} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer">
                     <Plus className="w-3.5 h-3.5" /> Parcela
                   </button>
@@ -638,7 +638,7 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
                   </table>
                 </div>
               ) : (
-                <p className="text-xs text-stone-500">Sem parcelas: à vista. Escolha a condição e use “Gerar pela condição”.</p>
+                <p className="text-xs text-stone-500">Sem parcelas: à vista. Escolha o plano de pagamento e use “Gerar pelo plano”.</p>
               )}
               {(() => {
                 // Venda: o que passa do total é troco, se sair do dinheiro (lerDav confere de novo)

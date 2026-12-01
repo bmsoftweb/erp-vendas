@@ -2,6 +2,14 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.20 — 2026-11-30
+
+- Cadastros › Planos de pagamento: o cadastro saiu do erp-crm para o erp-vendas, na tabela `ven_planos_pagamento` (antiga `crm_condicoes_pagamento`). Script `extras/2026-11-30_ven_planos_pagamento.sql`, com reversão.
+- Plano com dia fixo do mês e carência: a 1ª parcela vence no dia escolhido, respeitando a carência mínima (dia 10, carência 10, venda em 01/01 → 10/02, 10/03…); dia 31 em mês menor vence no último dia.
+- Plano "Mesmo dia" (só prazos de 30 em 30): vence no dia da venda, mês a mês (15/01 → 15/02, 15/03, 15/04).
+- Orçamento e pedido: "Gerar pelo plano" e o faturamento seguem a regra do plano; o formulário mostra o exemplo dos vencimentos de uma venda feita hoje.
+- Pessoas: documento estrangeiro (pessoa física sem CPF) para a NFC-e sair com `idEstrangeiro` (PAF, Requisito IV, II, a). Script `extras/2026-11-30_pessoas_id_estrangeiro.sql`.
+
 ## 0.1.19 — 2026-11-30
 
 - Menu Fiscal › NFe e NFS-e dentro do Master: abrem o erp-nfe e o erp-nfs numa aba do Master, já logados, como a opção Produtos; fora do Master continuam numa aba do navegador.
