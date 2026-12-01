@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.21 — 2026-12-01
+
+- NF-e pelo erp-nfe: o emitente é o da empresa da venda pelo id (não mais pelo CNPJ), para a empresa de testes e a verdadeira usarem o mesmo CNPJ e certificado (erp-nfe 0.1.29). A NFS-e segue ligada pelo CNPJ.
+
 ## 0.1.20 — 2026-11-30
 
 - Cadastros › Planos de pagamento: o cadastro saiu do erp-crm para o erp-vendas, na tabela `ven_planos_pagamento` (antiga `crm_condicoes_pagamento`). Script `extras/2026-11-30_ven_planos_pagamento.sql`, com reversão.

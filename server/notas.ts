@@ -147,10 +147,13 @@ export async function carregar(vendaId: unknown, empresa: number) {
 
 /** Emitente do app para o usuário logado (como o carregarUsuario do erp-nfe/erp-nfs, mais a empresa da venda) */
 export async function emitenteDe(app: App, uid: number, empresa: number) {
+  // erp-nfe: emitente da empresa pelo id (o CNPJ pode se repetir: empresa de testes e a verdadeira com o mesmo certificado);
+  // erp-nfs: ainda pelo CNPJ, como no login dele
+  const liga = app === 'nfe' ? 'e.id = se.id' : 'e.cnpj = se.cnpj COLLATE utf8mb4_unicode_ci';
   const [[e]]: any = await pool.query(
     `SELECT e.* FROM sys_usuarios u
        JOIN sys_empresas se ON se.id = u.empresa_id
-       JOIN ${app}_empresas e ON e.cnpj = se.cnpj COLLATE utf8mb4_unicode_ci
+       JOIN ${app}_empresas e ON ${liga}
       WHERE u.id = ? AND se.id = ? AND u.ativo = 1 AND se.ativo = 1 AND e.ativo = 1
       LIMIT 1`,
     [uid, empresa],
@@ -159,7 +162,9 @@ export async function emitenteDe(app: App, uid: number, empresa: number) {
   // Diz qual das condições falhou
   const [[se]]: any = await pool.query('SELECT cnpj, nome_fantasia, razao_social FROM sys_empresas WHERE id = ?', [empresa]);
   const nome = se?.nome_fantasia || se?.razao_social || `empresa ${empresa}`;
-  const [[em]]: any = await pool.query(`SELECT ativo FROM ${app}_empresas WHERE cnpj = ? COLLATE utf8mb4_unicode_ci LIMIT 1`, [se?.cnpj ?? '']);
+  const [[em]]: any = app === 'nfe'
+    ? await pool.query('SELECT ativo FROM nfe_empresas WHERE id = ?', [empresa])
+    : await pool.query(`SELECT ativo FROM ${app}_empresas WHERE cnpj = ? COLLATE utf8mb4_unicode_ci LIMIT 1`, [se?.cnpj ?? '']);
   if (!em) falha(`${nome} (CNPJ ${se?.cnpj || 'vazio'}) não está cadastrada como emitente no ${ENV[app].nome}.`);
   if (!Number(em.ativo)) falha(`${nome} está inativa como emitente no ${ENV[app].nome}.`);
   const [[u]]: any = await pool.query('SELECT u.empresa_id, u.ativo, se.nome_fantasia, se.razao_social FROM sys_usuarios u LEFT JOIN sys_empresas se ON se.id = u.empresa_id WHERE u.id = ?', [uid]);
