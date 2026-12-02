@@ -2,6 +2,14 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.22 — 2026-12-02
+
+- Cadastros › Intermediadores: a tabela de intermediadores de pagamento e de transação (`cad_intermediadores`, a mesma do erp-pdv), sem exclusão (inativa).
+- Dinheiro, boleto e crédito em loja sem intermediador ficam com o "próprio estabelecimento" (o intermediador com o CNPJ da empresa), no DAV, na venda e no Faturar; trocando para outra forma, ele sai e o intermediador volta a ser informado.
+- Banco do boleto (`conta_boleto_id`, conta financeira do tipo banco do erp-financ): no plano de pagamento em Boleto, no DAV (vem do plano e pode trocar) e na venda; o financeiro emite os boletos nele.
+- NF-e de entrada (natureza com tpNF 0) dá entrada no estoque, sem mudar o custo médio; cancelada, sai de novo. Só movimenta com a natureza marcada "movimenta estoque".
+- Naturezas padrão "Reclassificação, insumos" (5.926) e "Reclassificação, produtos" (1.926, entrada) para as notas do fim do dia do self-service (Produção do dia do erp-pdv).
+
 ## 0.1.21 — 2026-12-01
 
 - NF-e pelo erp-nfe: o emitente é o da empresa da venda pelo id (não mais pelo CNPJ), para a empresa de testes e a verdadeira usarem o mesmo CNPJ e certificado (erp-nfe 0.1.29). A NFS-e segue ligada pelo CNPJ.

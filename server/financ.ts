@@ -1,5 +1,5 @@
 import { masterPool as pool } from './db.js';
-import { falha } from './http.js';
+import { falha, idOuNull } from './http.js';
 
 /**
  * Integração com o erp-financ (FINANC_URL + FINANC_CHAVE_API, a mesma chave do .env do financeiro). Sem FINANC_URL,
@@ -18,6 +18,17 @@ async function financ(empresa: number, caminho: string, corpo?: unknown) {
     signal: AbortSignal.timeout(10_000),
   });
   return { status: r.status, dados: (await r.json().catch(() => ({}))) as any };
+}
+
+/**
+ * Banco do boleto (plano, pedido, venda): conta financeira do erp-financ do tipo banco, ativa e da empresa.
+ * O financeiro emite os boletos da venda nela (sem ela, na conta padrão da forma Boleto de lá).
+ */
+export async function contaBoleto(db: { query: typeof pool.query }, empresa: number, id: unknown): Promise<number | null> {
+  const conta = idOuNull(id);
+  if (!conta) return null;
+  const [[c]]: any = await db.query("SELECT id FROM fin_contas_financeiras WHERE id = ? AND empresa_id = ? AND tipo = 'banco' AND ativo = 1", [conta, empresa]);
+  return c ? conta : falha('Banco do boleto inválido ou inativo.');
 }
 
 /** Formas cobradas pela própria loja: são venda a prazo mesmo vencendo no dia */

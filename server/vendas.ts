@@ -5,7 +5,7 @@ import { empresaDa } from './empresa.js';
 import { dataIso, falha, idOuNull, rota } from './http.js';
 import { conferirModelo, DFE_DE, hojeSql, inserirNumerado, lerDav, modeloExigido, naturezaDeVenda, transacao } from './davs.js';
 import { totais, totalItem } from '../lib/totais.js';
-import { gerarParcelas, somaParcelas, TPAG } from '../lib/parcelas.js';
+import { FORMAS_PROPRIO, gerarParcelas, somaParcelas, TPAG } from '../lib/parcelas.js';
 import { ehVenda } from '../lib/modelo.js';
 import { documentoValido } from '../lib/documento.js';
 import { cancelarTitulo, conferirCredito, podeCancelarTitulo } from './financ.js';
@@ -99,6 +99,17 @@ export async function acertarNotasCanceladas(empresa: number) {
 }
 
 /** Intermediador ativo da empresa do tipo pedido (P pagamento, T transação), cadastrado no erp-pdv */
+/** Intermediador de pagamento "próprio estabelecimento": o de CNPJ igual ao da empresa (menor código, se houver mais de um).
+ * COLLATE: as duas tabelas têm collations diferentes */
+export async function intermediadorProprio(db: { query: PoolConnection['query'] }, empresa: number): Promise<number | null> {
+  const [[i]]: any = await db.query(
+    `SELECT i.id FROM cad_intermediadores i JOIN sys_empresas e ON e.id = i.empresa_id AND e.cnpj = i.cnpj COLLATE utf8mb4_unicode_ci
+      WHERE i.empresa_id = ? AND i.tipo = 'P' AND i.ativo = 1 ORDER BY i.codigo LIMIT 1`,
+    [empresa],
+  );
+  return i?.id ?? null;
+}
+
 async function intermediador(c: PoolConnection, empresa: number, id: unknown, tipo: 'P' | 'T', rotulo: string) {
   if (!id) return null;
   const [[i]]: any = await c.query('SELECT id FROM cad_intermediadores WHERE id = ? AND empresa_id = ? AND tipo = ? AND ativo = 1', [id, empresa, tipo]);
@@ -109,8 +120,8 @@ async function intermediador(c: PoolConnection, empresa: number, id: unknown, ti
 /**
  * Parcelas da venda com os dados do pagamento da NFC-e/NF-e (PAF-NFC-e, Requisito XI): intermediador, CNPJ
  * transacional com a UF e, no cartão, bandeira e autorização. `extras[n]` é a parcela n como veio da tela (lerDav só
- * devolve vencimento, forma e valor). Da tela, o intermediador é obrigatório, sem padrão (Teste 7, vii), menos no
- * "Sem pagamento" (tPag 90); o Faturar grava sem ele, e a emissão recusa até informarem na venda.
+ * devolve vencimento, forma e valor). Da tela, o intermediador é obrigatório (Teste 7, vii), menos no "Sem pagamento"
+ * (tPag 90); dinheiro, boleto e crédito em loja vêm com o próprio estabelecimento (FORMAS_PROPRIO), também no Faturar.
  */
 async function gravarParcelas(c: PoolConnection, empresa: number, vendaId: number, parcelas: any[], extras?: any[]) {
   const [[v]]: any = await c.query('SELECT pessoa_id, data_emissao FROM ven_vendas WHERE id = ?', [vendaId]);
@@ -125,7 +136,10 @@ async function gravarParcelas(c: PoolConnection, empresa: number, vendaId: numbe
     if (!cnpj_pag !== !uf_pag || (uf_pag && !/^[A-Z]{2}$/.test(uf_pag))) falha(`${rotulo}: informe o CNPJ transacional junto com a UF.`);
     const bandeira = String(e.bandeira ?? '').trim() || null;
     if (bandeira && !/^\d{2}$/.test(bandeira)) falha(`${rotulo}: bandeira inválida.`);
-    const intermediador_id = await intermediador(c, empresa, e.intermediador_id ?? p.intermediador_id, 'P', rotulo);
+    // Dinheiro, boleto e crédito em loja sem intermediador: o próprio estabelecimento (pedido do usuário em 30/11/2026)
+    const intermediador_id =
+      (await intermediador(c, empresa, e.intermediador_id ?? p.intermediador_id, 'P', rotulo)) ??
+      (FORMAS_PROPRIO.includes(p.forma_pagamento) ? await intermediadorProprio(c, empresa) : null);
     if (extras && !intermediador_id && TPAG[p.forma_pagamento] !== '90' && (await pafUf(empresa))) falha(`${rotulo}: informe o intermediador do pagamento (PAF-NFC-e, Requisito XI).`);
     await c.query('INSERT INTO ven_venda_parcelas SET ?', [{
       ...p, venda_id: vendaId, cnpj_pag, uf_pag, bandeira, intermediador_id,
@@ -149,7 +163,7 @@ async function vendaAberta(c: PoolConnection, id: unknown, empresa: number, alte
 export async function faturarItens(c: PoolConnection, empresa: number, uid: number | null, qtd: Map<number, number>,
   opc: { natureza_id?: number; pessoa_id?: number | null; semPagamento?: boolean; info?: string } = {}) {
   const [itens]: any = await c.query(
-    `SELECT i.*, (SELECT iat FROM cad_produtos WHERE id = i.produto_id) AS iat, LPAD(d.numero, 10, '0') AS pedido, d.status AS status_pedido, d.natureza_id, d.pessoa_id, d.vendedor_id, d.condicao_pagamento_id,
+    `SELECT i.*, (SELECT iat FROM cad_produtos WHERE id = i.produto_id) AS iat, LPAD(d.numero, 10, '0') AS pedido, d.status AS status_pedido, d.natureza_id, d.pessoa_id, d.vendedor_id, d.condicao_pagamento_id, d.conta_boleto_id,
             d.modalidade_frete, d.transportadora_id, d.valor_frete AS frete_pedido, d.valor_total AS total_pedido,
             d.observacoes, d.informacoes_complementares
        FROM ven_dav_itens i JOIN ven_davs d ON d.id = i.dav_id
@@ -202,13 +216,13 @@ export async function faturarItens(c: PoolConnection, empresa: number, uid: numb
     const [pp]: any = await c.query('SELECT numero, vencimento, forma_pagamento, valor FROM ven_dav_parcelas WHERE dav_id = ? ORDER BY numero', [p0.dav_id]);
     if (pp.length && somaParcelas(pp.map((p: any) => p.valor)) === t.valor_total) parcelas = pp;
   }
-  if (!opc.semPagamento && !parcelas.length && p0.condicao_pagamento_id) {
-    const [[cp]]: any = await c.query('SELECT * FROM ven_planos_pagamento WHERE id = ?', [p0.condicao_pagamento_id]);
-    if (cp && t.valor_total > 0) parcelas = gerarParcelas(cp.prazos, t.valor_total, hoje, cp.forma_pagamento || 'Boleto', cp);
-  }
+  const [[cp]]: any = p0.condicao_pagamento_id ? await c.query('SELECT * FROM ven_planos_pagamento WHERE id = ?', [p0.condicao_pagamento_id]) : [[null]];
+  if (!opc.semPagamento && !parcelas.length && cp && t.valor_total > 0) parcelas = gerarParcelas(cp.prazos, t.valor_total, hoje, cp.forma_pagamento || 'Boleto', cp);
 
   const venda = await inserirNumerado(c, 'ven_vendas', {
     natureza_id, pessoa_id, vendedor_id: p0.vendedor_id, condicao_pagamento_id: p0.condicao_pagamento_id,
+    // Banco do boleto do pedido; pedido sem ele (CRM, B2B, antigos): o do plano
+    conta_boleto_id: opc.semPagamento ? null : p0.conta_boleto_id ?? cp?.conta_boleto_id ?? null,
     data_emissao: hoje, origem: 'pedido', modalidade_frete: p0.modalidade_frete, transportadora_id: p0.transportadora_id,
     ...t, observacoes: juntar('observacoes'), informacoes_complementares: [juntar('informacoes_complementares'), opc.info].filter(Boolean).join('\n') || null, usuario_id: uid,
   }, empresa);

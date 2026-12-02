@@ -16,7 +16,8 @@ import { masterPool as pool } from './db.js';
  *   do caixa, do erp-vendas ou da tela do erp-nfe.
  * - custo_medio e estoque_valor por produto + variante + filial, na conta do erp-compras: a saída mantém o médio.
  * - Datas pelo NOW() do MySQL: o pool fixa a sessão em -03:00 (Brasília).
- * ponytail: só a nota de saída; NF-e de devolução/estorno (entrada) não movimenta, acrescentar quando o PAF emitir.
+ * - NF-e de entrada (natureza com tpNF 0, como a 1.926 da reclassificação do self-service) dá entrada, sem mudar o
+ *   custo médio; cancelada, sai de novo. O estorno é o movimento com usuario 'estorno'.
  */
 
 const REF = 'nfe_documento';
@@ -100,14 +101,14 @@ async function mover(c: any, empresa: number, tipo: 'saida' | 'entrada', lote: n
   );
 }
 
-/** Saída dos itens da nota (uma vez por nota) e estorno das notas que deixaram de valer */
-export async function baixarEstoque(empresa: number, docId: number, itens: ItemBaixa[], usuario: string, obs: string) {
+/** Saída (ou entrada, na NF-e de entrada) dos itens da nota, uma vez por nota, e estorno das notas que deixaram de valer */
+export async function baixarEstoque(empresa: number, docId: number, itens: ItemBaixa[], usuario: string, obs: string, tipo: 'saida' | 'entrada' = 'saida') {
   const c = await pool.getConnection();
   try {
     await c.beginTransaction();
-    // Já baixada = o último movimento da nota é saída (estornada e emitida de novo pela mesma referência, baixa outra vez)
+    // Já movimentada = o último movimento da nota é do tipo dela (estornada e emitida de novo pela mesma referência, movimenta outra vez)
     const [[ultimo]]: any = await c.query('SELECT tipo FROM est_estoque_movimentacoes WHERE referencia_tipo = ? AND referencia_id = ? ORDER BY id DESC LIMIT 1 FOR UPDATE', [REF, docId]);
-    if (ultimo?.tipo !== 'saida') {
+    if (ultimo?.tipo !== tipo) {
       for (const it of itens) {
         const q = Number(it.quantidade);
         if (!(q > 0)) continue;
@@ -116,7 +117,8 @@ export async function baixarEstoque(empresa: number, docId: number, itens: ItemB
           console.error(`Estoque: empresa ${empresa} sem localização física; a nota ${docId} não baixou o estoque.`);
           break;
         }
-        await mover(c, empresa, 'saida', l.lote_id, l.localizacao_id, q, l.preco_custo, docId, it.produto_id, Number(it.variante_id) || null, usuario, obs);
+        // ponytail: a entrada da nota não traz custo (o médio fica); custo de produção pela ficha técnica se precisar
+        await mover(c, empresa, tipo, l.lote_id, l.localizacao_id, q, tipo === 'saida' ? l.preco_custo : null, docId, it.produto_id, Number(it.variante_id) || null, usuario, obs);
       }
     }
     await c.commit();
@@ -130,26 +132,30 @@ export async function baixarEstoque(empresa: number, docId: number, itens: ItemB
 }
 
 /**
- * Devolve ao estoque as saídas de notas canceladas, rejeitadas ou denegadas, uma vez por nota.
+ * Desfaz os movimentos de notas canceladas, rejeitadas ou denegadas, uma vez por nota: a saída volta ao estoque e a
+ * entrada (NF-e de entrada) sai de novo.
  * ponytail: varre as saídas da filial a cada venda e no Menu Fiscal; índice em (referencia_tipo, referencia_id) se pesar.
  */
 export async function estornarCancelados(empresa: number) {
   const c = await pool.getConnection();
   try {
     await c.beginTransaction();
-    // Saídas ainda não estornadas (depois do último estorno da nota), travadas para dois estornos ao mesmo tempo não dobrarem
-    const [saidas]: any = await c.query(
+    // Movimentos da nota ainda não estornados (depois do último estorno dela), travados para dois estornos ao mesmo tempo não dobrarem
+    const [movs]: any = await c.query(
       `SELECT m.* FROM est_estoque_movimentacoes m
          JOIN nfe_documentos n ON n.id = m.referencia_id
-        WHERE m.empresa_id = ? AND m.referencia_tipo = ? AND m.tipo = 'saida'
+        WHERE m.empresa_id = ? AND m.referencia_tipo = ? AND m.usuario <> 'estorno'
           AND n.situacao NOT IN ('autorizada', 'contingencia', 'enviada', 'processando', 'assinada')
           AND m.id > COALESCE((SELECT MAX(e.id) FROM est_estoque_movimentacoes e
-                                WHERE e.referencia_tipo = m.referencia_tipo AND e.referencia_id = m.referencia_id AND e.tipo = 'entrada'), 0)
+                                WHERE e.referencia_tipo = m.referencia_tipo AND e.referencia_id = m.referencia_id AND e.usuario = 'estorno'), 0)
         FOR UPDATE`,
       [empresa, REF],
     );
-    for (const m of saidas)
-      await mover(c, empresa, 'entrada', m.lote_id, m.localizacao_orig_id, Number(m.quantidade), m.custo_unitario, m.referencia_id, m.produto_id, m.variante_id, 'estorno', `Estorno: ${m.observacao ?? ''}`.slice(0, 500));
+    for (const m of movs) {
+      const saida = m.tipo === 'saida';
+      await mover(c, empresa, saida ? 'entrada' : 'saida', m.lote_id, saida ? m.localizacao_orig_id : m.localizacao_dest_id, Number(m.quantidade), m.custo_unitario,
+        m.referencia_id, m.produto_id, m.variante_id, 'estorno', `Estorno: ${m.observacao ?? ''}`.slice(0, 500));
+    }
     await c.commit();
   } catch (e) {
     await c.rollback();

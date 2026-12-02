@@ -35,4 +35,8 @@ export const NATUREZAS_PADRAO: NaturezaPadrao[] = [
   n('Retorno de conserto', '5916', '6916', semEstoque),
   n('Outras saídas', '5949', '6949', semEstoque),
   n('Devolução de venda', '1202', '2202', { finalidade: 4, tipo_operacao: 0 }),
+  // Self-service a quilo (PAF-NFC-e, Requisito XIV, VI e VII): notas do fim do dia para a própria empresa, por isso sem
+  // CFOP interestadual. Saída dos insumos pelo custo e entrada dos produtos preparados pelo valor de venda
+  n('Reclassificação, insumos', '5926', ''),
+  n('Reclassificação, produtos', '1926', '', { tipo_operacao: 0 }),
 ];

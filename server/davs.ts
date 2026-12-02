@@ -4,6 +4,7 @@ import type { PoolConnection } from 'mysql2/promise';
 import { masterPool as pool } from './db.js';
 import { empresaDa } from './empresa.js';
 import { pafUf } from './acessoErp.js';
+import { contaBoleto } from './financ.js';
 import { dataIso, falha, idOuNull, rota } from './http.js';
 import { totais, totalItem } from '../lib/totais.js';
 import { ehVenda } from '../lib/modelo.js';
@@ -121,6 +122,7 @@ export async function lerDav(c: PoolConnection, b: any, empresa: number, troco =
     const [[cp]]: any = await c.query('SELECT 1 FROM ven_planos_pagamento WHERE id = ? AND empresa_id = ?', [condicao_pagamento_id, empresa]);
     if (!cp) falha('Plano de pagamento inválido.');
   }
+  const conta_boleto_id = await contaBoleto(c, empresa, b?.conta_boleto_id);
   const vendedor_id = idOuNull(b?.vendedor_id);
   if (vendedor_id) {
     const [[v]]: any = await c.query('SELECT 1 FROM cad_vendedores WHERE id = ? AND empresa_id = ?', [vendedor_id, empresa]);
@@ -194,6 +196,7 @@ export async function lerDav(c: PoolConnection, b: any, empresa: number, troco =
     pessoa_id,
     vendedor_id,
     condicao_pagamento_id,
+    conta_boleto_id,
     data_emissao: dataIso(b?.data_emissao, 'Data'),
     validade: b?.validade ? dataIso(b.validade, 'Validade') : null,
     modalidade_frete: mod,

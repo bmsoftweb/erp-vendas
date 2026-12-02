@@ -19,6 +19,7 @@ const TELAS: Record<string, { titulo: string; subtitulo: string; semCabecalho?: 
   '/pessoas': { titulo: 'Pessoas', subtitulo: 'Clientes, fornecedores e transportadoras do grupo de empresas' },
   '/crm-pedidos': { titulo: 'Pedidos do CRM e B2B', subtitulo: 'Pedidos aprovados no CRM ou fechados no portal B2B: recebidos como requisição externa, viram pedido de venda' },
   '/vendedores': { titulo: 'Vendedores', subtitulo: 'Quem vende: aparece nos orçamentos, pedidos e vendas' },
+  '/intermediadores': { titulo: 'Intermediadores', subtitulo: 'Quem processa o pagamento (maquininha, banco, a própria loja) e marketplaces; o mesmo cadastro do erp-pdv' },
   '/planos': { titulo: 'Planos de pagamento', subtitulo: 'Prazos, forma e vencimento: geram as parcelas dos orçamentos, pedidos e vendas' },
 };
 

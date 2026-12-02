@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { Archive, Ban, Calculator, CheckCircle2, Copy, Eye, ExternalLink, FileCheck2, HandCoins, Minus, Pencil, Plus, Printer, Save, Search, Trash2, X, XCircle } from 'lucide-react';
 import { useRefreshDaTela } from '@/components/LayoutApp';
@@ -14,7 +15,7 @@ import { Toggle } from '@/components/Toggle';
 import { api, dataBr, docBr, hojeIso, moeda, numDav, qtd } from '@/lib/api';
 import { totais, totalItem } from '@/lib/totais';
 import { ehVenda } from '@/lib/modelo';
-import { FORMAS_PAGAMENTO, gerarParcelas, somaParcelas, somarDias, type RegraPlano } from '@/lib/parcelas';
+import { FORMAS_PAGAMENTO, FORMAS_PROPRIO, gerarParcelas, somaParcelas, somarDias, type RegraPlano } from '@/lib/parcelas';
 import { mascaraDocumento } from '@/lib/documento';
 import { usePafUf } from '@/lib/paf';
 
@@ -42,6 +43,8 @@ interface Dav {
   id?: number; numero?: number; status?: string; tipo?: Tipo; origem?: string;
   natureza_id: number | ''; pessoa_id: number | null; cliente?: string; cpf_cnpj?: string;
   vendedor_id: number | ''; condicao_pagamento_id: number | '';
+  /** Banco do boleto: vem do plano, pode trocar; o financeiro emite os boletos da venda nele */
+  conta_boleto_id: number | '';
   data_emissao: string; validade: string | null;
   modalidade_frete: number; transportadora_id: number | null; transportadora?: string;
   valor_frete: string | number; observacoes: string; informacoes_complementares: string;
@@ -56,10 +59,14 @@ interface Dav {
 const TIPO_LOG = { I: 'Inclusão', A: 'Alteração', E: 'Exclusão' };
 interface Apoio {
   naturezas: { id: number; descricao: string; documento: string; cfop_estadual: string | null }[];
-  condicoes: ({ id: number; nome: string; prazos: string; forma_pagamento: string } & RegraPlano)[];
+  condicoes: ({ id: number; nome: string; prazos: string; forma_pagamento: string; conta_boleto_id: number | null } & RegraPlano)[];
+  /** Bancos do boleto (contas financeiras do erp-financ); sem_bancos = ainda sem o BM-Bancos */
+  contasBoleto: { id: number; nome: string; sem_bancos: number }[];
   vendedores: { id: number; nome: string }[];
   /** Cadastro do erp-pdv: P pagamento, T transação */
   intermediadores: Intermediador[];
+  /** Intermediador "próprio estabelecimento" (CNPJ da empresa): padrão do dinheiro, boleto e crédito em loja */
+  intermediadorProprio: number | null;
   vendedorPadrao: number | null; prevendaPadrao: boolean; naturezaPadrao: number | null; validadeDias: number;
 }
 
@@ -86,28 +93,82 @@ const rotuloInter = (i: Intermediador) => `${i.codigo} · ${i.nome_fantasia} · 
 
 /**
  * Intermediador pelo código, nome fantasia ou CNPJ (PAF-NFC-e, Requisito XI, I; roteiro do Ato DIAT 56/2026, Teste 7):
- * achou, mostra código · nome · CNPJ; a lista de sugestões do navegador filtra enquanto digita.
+ * achou, mostra código · nome · CNPJ. Lista própria (o datalist do navegador abria fora do lugar), presa à tela
+ * (fixed + portal) para não ser cortada pela tabela das parcelas; fecha ao rolar, como o menu de ações.
  */
 function CampoIntermediador({ lista, valor, onChange, required, vazio, title }: {
   lista: Intermediador[]; valor: unknown; onChange: (id: number | null) => void; required?: boolean; vazio?: string; title?: string;
 }) {
-  const id = useId();
   const atual = lista.find((i) => i.id === Number(valor));
+  const campo = useRef<HTMLInputElement>(null);
+  const caixa = useRef<HTMLDivElement>(null);
   /** null = mostra o escolhido */
   const [texto, setTexto] = useState<string | null>(null);
+  /** Posição do campo com a lista aberta; null = fechada */
+  const [pos, setPos] = useState<DOMRect | null>(null);
+  const [destaque, setDestaque] = useState(0);
+  const s = (texto ?? '').trim().toLowerCase();
+  const dig = s.replace(/\D/g, '');
   const achar = (t: string) => {
-    const s = t.trim().toLowerCase();
-    const dig = t.replace(/\D/g, '');
-    return lista.find((i) => rotuloInter(i).toLowerCase() === s || i.codigo === t.trim() || i.nome_fantasia.toLowerCase() === s || (dig.length === 14 && i.cnpj === dig));
+    const x = t.trim().toLowerCase();
+    const d = t.replace(/\D/g, '');
+    return lista.find((i) => rotuloInter(i).toLowerCase() === x || i.codigo === t.trim() || i.nome_fantasia.toLowerCase() === x || (d.length === 14 && i.cnpj === d));
   };
+  const opcoes = s ? lista.filter((i) => rotuloInter(i).toLowerCase().includes(s) || (dig.length >= 3 && i.cnpj.includes(dig))) : lista;
+  const fechar = () => (setPos(null), setTexto(null));
+  const escolher = (i: Intermediador) => (onChange(i.id), fechar());
+
+  useEffect(() => {
+    if (!pos) return;
+    const rolou = (e: Event) => !caixa.current?.contains(e.target as Node) && fechar();
+    document.addEventListener('scroll', rolou, true);
+    window.addEventListener('resize', fechar);
+    return () => (document.removeEventListener('scroll', rolou, true), window.removeEventListener('resize', fechar));
+  }, [pos]);
+
+  // Perto do pé da tela, abre para cima
+  const paraCima = pos && pos.bottom + 260 > window.innerHeight;
   return (
     <>
       <input
-        list={id} required={required} value={texto ?? (atual ? rotuloInter(atual) : '')} placeholder={vazio} title={title}
-        onChange={(e) => (setTexto(e.target.value), onChange(achar(e.target.value)?.id ?? null))}
-        onFocus={(e) => e.target.select()} onBlur={() => setTexto(null)} className={INPUT_CLASS}
+        ref={campo} required={required} value={texto ?? (atual ? rotuloInter(atual) : '')} placeholder={vazio} title={title}
+        onChange={(e) => (setTexto(e.target.value), setDestaque(0), setPos(campo.current!.getBoundingClientRect()), onChange(achar(e.target.value)?.id ?? null))}
+        onFocus={(e) => (e.target.select(), setDestaque(Math.max(0, lista.findIndex((i) => i.id === atual?.id))), setPos(e.target.getBoundingClientRect()))}
+        onClick={(e) => !pos && setPos(e.currentTarget.getBoundingClientRect())}
+        onBlur={fechar}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && pos) (e.preventDefault(), fechar());
+          else if (e.key === 'ArrowDown') (e.preventDefault(), pos ? setDestaque((d) => Math.min(d + 1, opcoes.length - 1)) : setPos(e.currentTarget.getBoundingClientRect()));
+          else if (e.key === 'ArrowUp') (e.preventDefault(), setDestaque((d) => Math.max(d - 1, 0)));
+          else if (e.key === 'Enter' && pos && opcoes[destaque]) (e.preventDefault(), escolher(opcoes[destaque]));
+        }}
+        className={INPUT_CLASS}
       />
-      <datalist id={id}>{lista.map((i) => <option key={i.id} value={rotuloInter(i)} />)}</datalist>
+      {pos &&
+        createPortal(
+          <div
+            ref={caixa}
+            style={{ position: 'fixed', left: pos.left, width: Math.max(pos.width, 380), ...(paraCima ? { bottom: window.innerHeight - pos.top + 4 } : { top: pos.bottom + 4 }) }}
+            className="z-[60] max-h-60 overflow-y-auto rounded-md border border-stone-300/60 dark:border-stone-700 bg-white dark:bg-stone-900 shadow-xl py-1 text-xs"
+          >
+            {opcoes.length ? (
+              opcoes.map((i, k) => (
+                <button
+                  key={i.id} type="button" tabIndex={-1}
+                  onMouseDown={(e) => e.preventDefault()} onClick={() => escolher(i)} onMouseEnter={() => setDestaque(k)}
+                  className={`w-full text-left px-3 py-1.5 flex gap-2 cursor-pointer ${k === destaque ? 'bg-blue-50 dark:bg-blue-950/40' : ''} ${i.id === atual?.id ? 'text-blue-600 dark:text-blue-400 font-semibold' : 'text-stone-700 dark:text-stone-200'}`}
+                >
+                  <span className="font-mono shrink-0">{i.codigo}</span>
+                  <span className="truncate">{i.nome_fantasia}</span>
+                  <span className="ml-auto shrink-0 text-stone-400">{mascaraDocumento(i.cnpj)}</span>
+                </button>
+              ))
+            ) : (
+              <div className="px-3 py-1.5 text-stone-500">{lista.length ? 'Nenhum intermediador encontrado.' : 'Nenhum intermediador cadastrado (erp-pdv).'}</div>
+            )}
+          </div>,
+          document.body,
+        )}
     </>
   );
 }
@@ -219,7 +280,7 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
     setForm({
       natureza_id: apoio.naturezaPadrao ?? (apoio.naturezas.length === 1 ? apoio.naturezas[0].id : ''),
       pessoa_id: null, vendedor_id: apoio.vendedorPadrao ?? (apoio.vendedores.length === 1 ? apoio.vendedores[0].id : ''),
-      condicao_pagamento_id: '', data_emissao: hoje, validade: tipo === 'orcamento' ? somarDias(hoje, apoio.validadeDias) : null,
+      condicao_pagamento_id: '', conta_boleto_id: '', data_emissao: hoje, validade: tipo === 'orcamento' ? somarDias(hoje, apoio.validadeDias) : null,
       modalidade_frete: 9, transportadora_id: null, valor_frete: 0, observacoes: '', informacoes_complementares: '', itens: [], parcelas: [],
       // Usuário de balcão (cadastro de usuários do erp-master): o pedido novo já nasce pré-venda
       prevenda: tipo === 'pedido' && apoio.prevendaPadrao,
@@ -229,7 +290,7 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
   const abrir = async (id: number, copia = false) => {
     try {
       const d = await api(`${base}/${id}`);
-      const dav: Dav = { ...d, prevenda: !!d.prevenda_senha, observacoes: d.observacoes ?? '', informacoes_complementares: d.informacoes_complementares ?? '', vendedor_id: d.vendedor_id ?? '', condicao_pagamento_id: d.condicao_pagamento_id ?? '' };
+      const dav: Dav = { ...d, prevenda: !!d.prevenda_senha, observacoes: d.observacoes ?? '', informacoes_complementares: d.informacoes_complementares ?? '', vendedor_id: d.vendedor_id ?? '', condicao_pagamento_id: d.condicao_pagamento_id ?? '', conta_boleto_id: d.conta_boleto_id ?? '' };
       if (copia) {
         const hoje = hojeIso();
         Object.assign(dav, { id: undefined, numero: undefined, status: undefined, origem: undefined, log: [], prevenda_senha: null, data_emissao: hoje, validade: tipo === 'orcamento' ? somarDias(hoje, apoio?.validadeDias ?? 7) : null, parcelas: [] });
@@ -255,17 +316,37 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
       return { ...f, itens: f.itens.map((x, k) => (k === i ? { ...x, total: valor, quantidade } : x)) };
     });
   const fimTotal = (i: number) => setForm((f) => (f ? { ...f, itens: f.itens.map((x, k) => (k === i ? { ...x, total: undefined } : x)) } : f));
+  /**
+   * Na venda, dinheiro, boleto e crédito em loja sem intermediador ficam com o próprio estabelecimento; trocando para
+   * outra forma (cartão, PIX…), o próprio que estava sai e o intermediador volta a ser informado
+   */
+  const proprio = (p: Parcela): Parcela => {
+    const id = apoio?.intermediadorProprio;
+    if (tipo !== 'venda' || !id) return p;
+    if (FORMAS_PROPRIO.includes(p.forma_pagamento)) return p.intermediador_id ? p : { ...p, intermediador_id: String(id) };
+    return Number(p.intermediador_id) === id ? { ...p, intermediador_id: '' } : p;
+  };
   const mudaParcela = (i: number, campo: keyof Parcela, valor: string) =>
-    setForm((f) => (f ? { ...f, parcelas: f.parcelas.map((p, k) => (k === i ? { ...p, [campo]: valor } : p)) } : f));
+    setForm((f) => (f ? { ...f, parcelas: f.parcelas.map((p, k) => (k !== i ? p : campo === 'forma_pagamento' ? proprio({ ...p, [campo]: valor }) : { ...p, [campo]: valor })) } : f));
 
   const interPag = apoio?.intermediadores.filter((i) => i.tipo === 'P') ?? [];
+  /** Trocar o plano traz o banco do boleto dele (plano sem banco mantém o escolhido) */
+  const escolherPlano = (id: number | '') => {
+    const conta = apoio?.condicoes.find((c) => c.id === id)?.conta_boleto_id;
+    setForm((f) => (f ? { ...f, condicao_pagamento_id: id, conta_boleto_id: conta ?? f.conta_boleto_id } : f));
+  };
+  /** Banco do boleto só aparece com boleto nas parcelas ou no plano (ou já escolhido) */
+  const comBoleto = !!form && !!apoio?.contasBoleto.length && (
+    !!form.conta_boleto_id || form.parcelas.some((p) => p.forma_pagamento === 'Boleto') ||
+    apoio.condicoes.find((c) => c.id === Number(form.condicao_pagamento_id))?.forma_pagamento === 'Boleto'
+  );
   const interTransacao = apoio?.intermediadores.filter((i) => i.tipo === 'T') ?? [];
 
   const gerar = () => {
     const c = apoio?.condicoes.find((x) => x.id === Number(form?.condicao_pagamento_id));
     if (!form) return;
     if (!t.valor_total) return setAviso('Inclua os itens antes de gerar as parcelas.');
-    muda('parcelas', gerarParcelas(c?.prazos ?? '0', t.valor_total, form.data_emissao || hojeIso(), c?.forma_pagamento || 'Dinheiro', c));
+    muda('parcelas', gerarParcelas(c?.prazos ?? '0', t.valor_total, form.data_emissao || hojeIso(), c?.forma_pagamento || 'Dinheiro', c).map(proprio));
   };
 
   /** Resultado da emissão: autorizada, em contingência, rejeitada ou sem resposta */
@@ -452,11 +533,19 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
                   </Campo>
                 )}
                 <Campo rotulo="Plano de pagamento">
-                  <select value={form.condicao_pagamento_id} onChange={(e) => muda('condicao_pagamento_id', Number(e.target.value) || '')} className={INPUT_CLASS}>
+                  <select value={form.condicao_pagamento_id} onChange={(e) => escolherPlano(Number(e.target.value) || '')} className={INPUT_CLASS}>
                     <option value="">—</option>
                     {apoio?.condicoes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
                   </select>
                 </Campo>
+                {comBoleto && (
+                  <Campo rotulo="Banco do boleto">
+                    <select value={form.conta_boleto_id} onChange={(e) => muda('conta_boleto_id', Number(e.target.value) || '')} title="Conta do erp-financ em que os boletos desta venda são emitidos (vem do plano)" className={INPUT_CLASS}>
+                      <option value="">Padrão do financeiro</option>
+                      {apoio?.contasBoleto.map((c) => <option key={c.id} value={c.id}>{c.nome}{Number(c.sem_bancos) ? ' (sem BM-Bancos)' : ''}</option>)}
+                    </select>
+                  </Campo>
+                )}
                 {tipo === 'venda' && interTransacao.length > 0 && (
                   <Campo rotulo="Intermediador da transação">
                     <CampoIntermediador lista={interTransacao} valor={form.intermediador_transacao_id} onChange={(v) => muda('intermediador_transacao_id', v)} vazio="Venda própria (código, nome ou CNPJ)" title="Marketplace ou delivery por onde a venda entrou (vai na nota como intermediador)" />
@@ -577,7 +666,7 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
               direita={editavel && (
                 <div className="flex gap-1">
                   <button type="button" onClick={gerar} className="px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer">Gerar pelo plano</button>
-                  <button type="button" onClick={() => muda('parcelas', [...form.parcelas, { vencimento: form.data_emissao, forma_pagamento: 'Boleto', valor: Math.max(difParcelas || t.valor_total - somaParc, 0) }])} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer">
+                  <button type="button" onClick={() => muda('parcelas', [...form.parcelas, proprio({ vencimento: form.data_emissao, forma_pagamento: 'Boleto', valor: Math.max(difParcelas || t.valor_total - somaParc, 0) })])} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer">
                     <Plus className="w-3.5 h-3.5" /> Parcela
                   </button>
                 </div>

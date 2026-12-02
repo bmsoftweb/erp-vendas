@@ -18,6 +18,8 @@ export const TPAG: Record<string, string> = {
   'Sem pagamento': '90',
 };
 export const FORMAS_PAGAMENTO = Object.keys(TPAG).filter((f) => f !== 'Sem pagamento');
+/** Formas recebidas pela própria loja: a venda já leva o intermediador "próprio estabelecimento" (o de CNPJ da empresa) */
+export const FORMAS_PROPRIO = ['Dinheiro', 'Boleto', 'Crédito em loja'];
 
 export interface Parcela {
   numero: number;

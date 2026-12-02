@@ -20,10 +20,14 @@ interface Plano {
   dia_vencimento: number | string | null;
   carencia_dias: number | string;
   mesmo_dia: number | boolean;
+  /** Banco do boleto (conta financeira do erp-financ), só nos planos em Boleto */
+  conta_boleto_id: number | '' | null;
   ativo: number | boolean;
 }
 
-const NOVO: Plano = { nome: '', prazos: '', forma_pagamento: 'Boleto', dia_fixo: false, dia_vencimento: '', carencia_dias: '', mesmo_dia: false, ativo: true };
+interface ContaBoleto { id: number; nome: string; sem_bancos: number }
+
+const NOVO: Plano = { nome: '', prazos: '', forma_pagamento: 'Boleto', dia_fixo: false, dia_vencimento: '', carencia_dias: '', mesmo_dia: false, conta_boleto_id: '', ativo: true };
 
 /** Resumo da regra de vencimento, para a lista */
 const regra = (p: Plano) =>
@@ -44,10 +48,13 @@ export default function PlanosPage() {
   const [erroForm, setErroForm] = useState('');
   const [erro, setErro] = useState('');
   const [excluir, setExcluir] = useState<Plano | null>(null);
+  const [contas, setContas] = useState<ContaBoleto[]>([]);
 
   const carregar = useCallback(async () => {
     try {
-      setLinhas(await api<Plano[]>('/api/planos'));
+      const [ps, apoio] = await Promise.all([api<Plano[]>('/api/planos'), api<{ contasBoleto: ContaBoleto[] }>('/api/apoio')]);
+      setLinhas(ps);
+      setContas(apoio.contasBoleto);
     } catch (e: any) {
       setErro(e.message);
     } finally {
@@ -58,7 +65,8 @@ export default function PlanosPage() {
   useRefreshDaTela(carregar);
 
   const muda = (campo: keyof Plano, valor: unknown) => setForm((f) => (f ? { ...f, [campo]: valor } : f));
-  const abrir = (p: Plano) => (setErroForm(''), setForm({ ...p, dia_vencimento: p.dia_vencimento ?? '' }));
+  const abrir = (p: Plano) => (setErroForm(''), setForm({ ...p, dia_vencimento: p.dia_vencimento ?? '', conta_boleto_id: p.conta_boleto_id ?? '' }));
+  const nomeConta = (id: unknown) => contas.find((c) => c.id === Number(id))?.nome ?? '';
 
   const salvar = async () => {
     if (!form) return;
@@ -114,6 +122,14 @@ export default function PlanosPage() {
               {FORMAS_PAGAMENTO.map((f) => <option key={f}>{f}</option>)}
             </select>
           </Campo>
+          {form.forma_pagamento === 'Boleto' && (
+            <Campo rotulo="Banco do boleto" dica="Conta do erp-financ em que os boletos das vendas com este plano são emitidos; a venda pode trocar. Vazio: a conta padrão da forma Boleto no financeiro">
+              <select value={form.conta_boleto_id ?? ''} onChange={(e) => muda('conta_boleto_id', Number(e.target.value) || '')} className={INPUT_CLASS}>
+                <option value="">Padrão do financeiro</option>
+                {contas.map((c) => <option key={c.id} value={c.id}>{c.nome}{Number(c.sem_bancos) ? ' (sem BM-Bancos)' : ''}</option>)}
+              </select>
+            </Campo>
+          )}
           <Campo rotulo="Dia fixo" dica="As parcelas vencem sempre no mesmo dia do mês">
             <Toggle checked={fixo} onChange={(v) => setForm((f) => (f ? { ...f, dia_fixo: v, mesmo_dia: v ? false : f.mesmo_dia } : f))} />
           </Campo>
@@ -155,6 +171,7 @@ export default function PlanosPage() {
             { key: 'prazos', label: 'Prazos (dias)', largura: 140 },
             { key: 'parcelas', label: 'Parcelas', alinhar: 'numero', largura: 80, render: (r) => prazosDe(r.prazos).length },
             { key: 'forma_pagamento', label: 'Forma', largura: 150 },
+            { key: 'conta_boleto_id', label: 'Banco do boleto', largura: 160, render: (r) => nomeConta(r.conta_boleto_id) },
             { key: 'regra', label: 'Vencimento', largura: 190, render: regra },
             { key: 'ativo', label: 'Ativo', alinhar: 'centro', largura: 70, render: (r) => (Number(r.ativo) ? 'Sim' : 'Não') },
           ]}

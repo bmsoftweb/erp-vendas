@@ -72,7 +72,7 @@ export function createNaturezasRouter() {
     if (!novas.length) return { incluidas: 0 };
 
     // CFOP tem que estar na tabela oficial e em vigor (Tabelas Fiscais do erp-nfe)
-    const cfops = [...new Set(novas.flatMap((n) => [n.cfop_estadual, n.cfop_interestadual]))];
+    const cfops = [...new Set(novas.flatMap((n) => [n.cfop_estadual, n.cfop_interestadual]).filter(Boolean))];
     const [vigentes]: any = await pool.query('SELECT cfop FROM fis_cfop WHERE cfop IN (?) AND ind_nfe = 1 AND (fim_vigencia IS NULL OR fim_vigencia >= CURDATE())', [cfops]);
     const falta = cfops.filter((c) => !vigentes.some((v: any) => v.cfop === c));
     if (falta.length) falha(`CFOP ${falta.join(', ')} fora da tabela oficial em vigor (atualize em Tabelas Fiscais no erp-nfe).`);

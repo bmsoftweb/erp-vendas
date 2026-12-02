@@ -3,6 +3,7 @@ import { masterPool as pool } from './db.js';
 import { empresaDa } from './empresa.js';
 import { falha, rota } from './http.js';
 import { de30em30, FORMAS_PAGAMENTO } from '../lib/parcelas.js';
+import { contaBoleto } from './financ.js';
 
 /** Corpo da tela → colunas de ven_planos_pagamento, validado */
 function lerPlano(b: any) {
@@ -41,6 +42,12 @@ function lerPlano(b: any) {
   };
 }
 
+/** Plano validado + banco do boleto (só nos planos em Boleto) */
+async function planoDaTela(b: any, empresa: number) {
+  const p = lerPlano(b);
+  return { ...p, conta_boleto_id: p.forma_pagamento === 'Boleto' ? await contaBoleto(pool, empresa, b?.conta_boleto_id) : null };
+}
+
 const nomeRepetido = (e: any) => (e?.code === 'ER_DUP_ENTRY' ? falha('Já existe um plano com esse nome.') : Promise.reject(e));
 
 /** Cadastro dos planos de pagamento (saiu do erp-crm; o CRM e o portal B2B só leem) */
@@ -53,12 +60,12 @@ export function createPlanosRouter() {
   }));
 
   r.post('/planos', rota(async (req, _res, s) => {
-    const [res]: any = await pool.query('INSERT INTO ven_planos_pagamento SET ?', [{ ...lerPlano(req.body), empresa_id: empresaDa(s) }]).catch(nomeRepetido);
+    const [res]: any = await pool.query('INSERT INTO ven_planos_pagamento SET ?', [{ ...(await planoDaTela(req.body, empresaDa(s))), empresa_id: empresaDa(s) }]).catch(nomeRepetido);
     return { id: res.insertId };
   }));
 
   r.patch('/planos/:id', rota(async (req, _res, s) => {
-    const [res]: any = await pool.query('UPDATE ven_planos_pagamento SET ? WHERE id = ? AND empresa_id = ?', [lerPlano(req.body), req.params.id, empresaDa(s)]).catch(nomeRepetido);
+    const [res]: any = await pool.query('UPDATE ven_planos_pagamento SET ? WHERE id = ? AND empresa_id = ?', [await planoDaTela(req.body, empresaDa(s)), req.params.id, empresaDa(s)]).catch(nomeRepetido);
     if (!res.affectedRows) falha('Plano não encontrado.', 404);
   }));
 

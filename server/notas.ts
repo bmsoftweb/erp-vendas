@@ -103,7 +103,7 @@ async function ieDe(pessoaId: number): Promise<string> {
 export async function carregar(vendaId: unknown, empresa: number) {
   const [[v]]: any = await pool.query(
     `SELECT v.*, n.descricao AS natureza, n.documento, n.finalidade, n.tipo_operacao, n.cfop_estadual, n.cfop_interestadual,
-            n.serie, n.consumidor_final, n.informacoes_complementares AS info_natureza
+            n.serie, n.consumidor_final, n.movimenta_estoque, n.informacoes_complementares AS info_natureza
        FROM ven_vendas v JOIN ven_naturezas_operacao n ON n.id = v.natureza_id
       WHERE v.id = ? AND v.empresa_id = ?`,
     [vendaId, empresa],
@@ -426,12 +426,13 @@ export async function emitirVenda(vendaId: unknown, empresa: number, uid: number
     await pool.query(`UPDATE ven_vendas SET status = 'faturada', ${app === 'nfe' ? 'nfe_documento_id' : 'nfs_nota_id'} = ? WHERE id = ?`, [nota?.id ?? null, d.v.id]);
     await atenderRe(d.v.id);
     await gerarTitulo(empresa, d.v.id); // conta a receber no erp-financ; fora do ar, a rodada dele cria depois
-    // Baixa do estoque (PAF-NFC-e, registro E2): falhar aqui não desfaz a nota emitida; a nota já baixada não baixa de novo
-    if (app === 'nfe' && nota?.id) {
+    // Baixa do estoque (PAF-NFC-e, registro E2): falhar aqui não desfaz a nota emitida; a nota já baixada não baixa de novo.
+    // A natureza manda: sem "movimenta estoque" não mexe; NF-e de entrada (tpNF 0) dá entrada
+    if (app === 'nfe' && nota?.id && Number(d.v.movimenta_estoque)) {
       try {
         const [itens]: any = await pool.query('SELECT produto_id, variante_id, quantidade FROM ven_venda_itens WHERE venda_id = ?', [d.v.id]);
         const [[u]]: any = await pool.query('SELECT login FROM sys_usuarios WHERE id = ?', [uid]);
-        await baixarEstoque(empresa, Number(nota.id), itens, String(u?.login ?? ''), `Venda ${d.v.numero}`);
+        await baixarEstoque(empresa, Number(nota.id), itens, String(u?.login ?? ''), `Venda ${d.v.numero}`, Number(d.v.tipo_operacao) === 0 ? 'entrada' : 'saida');
       } catch (e) {
         console.error(`Venda ${d.v.numero} faturada, mas a baixa do estoque falhou:`, e);
       }
