@@ -26,10 +26,14 @@ const num = (n: unknown) => String(n).padStart(10, '0');
 /**
  * Filiais com PAF-NFC-e (sys_empresas.paf_uf): a regra dos 180 dias é do PAF, a filial sem ele fica de fora.
  * null = todas (antes do script extras/2026-11-29_sys_empresas_paf_uf.sql do erp-pdv, como era).
+ * Grupo do BM-ERP Lite fica de fora: a rotina dele é a do erp-lite, que conhece as variações (código e GTIN da nota).
  */
 async function filiaisComPaf(): Promise<Set<number> | null> {
   try {
-    const [l]: any = await pool.query('SELECT id FROM sys_empresas WHERE paf_uf IS NOT NULL');
+    const [l]: any = await pool.query(
+      `SELECT e.id FROM sys_empresas e LEFT JOIN sys_grupos g ON g.id = e.grupo_id
+        WHERE e.paf_uf IS NOT NULL AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(g.config), g.config, '{}'), '$.edicao')), '') <> 'lite'`,
+    );
     return new Set(l.map((e: any) => Number(e.id)));
   } catch (e: any) {
     if (e?.code === 'ER_BAD_FIELD_ERROR') return null;

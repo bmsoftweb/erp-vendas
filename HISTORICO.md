@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.24 — 2026-12-07
+
+- NFC-e automática dos DAV com mais de 180 dias: grupos com a edição Lite ficam de fora; quem emite para eles é o BM-ERP Lite (erp-lite 0.1.3), que conhece as variações.
+
 ## 0.1.23 — 2026-12-07
 
 - Login: usuário de grupo com a edição Lite (marcada no BM-Master em Grupos, `sys_grupos.config.edicao`) não entra mais neste módulo e é avisado para usar o BM-ERP Lite. Grupo sem a marca entra como antes.
