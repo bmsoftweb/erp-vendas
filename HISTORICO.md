@@ -2,6 +2,12 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.25 — 2026-12-08
+
+- Acesso por módulo: o login, a entrada pelo BM-Master e a sessão já aberta conferem se o módulo está liberado para a empresa (`sys_empresas_modulos`, no BM-Master) e, para o operador, também para o usuário (`sys_usuarios_modulos`). Nada marcado = liberado; o super sempre entra.
+- Baixa da venda: a escolha do local da baixa não pega localização do tipo `terceiros` (material em poder de terceiros, do erp-producao), que continua no custo médio.
+- Pesquisa de produtos: a coluna Disponível não soma mais as localizações virtuais (avarias) nem as de terceiros.
+
 ## 0.1.24 — 2026-12-07
 
 - NFC-e automática dos DAV com mais de 180 dias: grupos com a edição Lite ficam de fora; quem emite para eles é o BM-ERP Lite (erp-lite 0.1.3), que conhece as variações.

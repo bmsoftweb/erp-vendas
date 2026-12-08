@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
-import { abrirSessao, autenticar, ErroAcesso, pafUf } from './acessoErp.js';
+import { abrirSessao, ErroAcesso, pafUf } from './acessoErp.js';
+import { autenticarNoModulo as autenticar } from './moduloLiberado.js';
 import { getIronSession } from 'iron-session';
 import { sessionOptions, SessionData } from './session.js';
 import { lerConfigGrid, salvarConfigGrid, lerConfigListas, salvarConfigListas } from './config-grid.js';
