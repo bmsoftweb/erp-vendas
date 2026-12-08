@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.23 — 2026-12-07
+
+- Login: usuário de grupo com a edição Lite (marcada no BM-Master em Grupos, `sys_grupos.config.edicao`) não entra mais neste módulo e é avisado para usar o BM-ERP Lite. Grupo sem a marca entra como antes.
+
 ## 0.1.22 — 2026-12-02
 
 - Cadastros › Intermediadores: a tabela de intermediadores de pagamento e de transação (`cad_intermediadores`, a mesma do erp-pdv), sem exclusão (inativa).
