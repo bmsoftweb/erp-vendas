@@ -2,6 +2,12 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.27 — 2026-12-09
+
+- Banco do ERP por login (`server/banco.ts`, igual ao BM-Master): quem está em `bmsoft.login_banco` abre o banco dele; os demais, o banco padrão.
+- Regiões passam a ser do grupo de empresas (`cad_regioes.grupo_id`, script `D:/projetos/sqls/2026-12-09_cad_regioes_por_grupo.sql`): o cadastro de pessoas lista só as regiões do grupo e recusa região de outro grupo.
+- Baixa da venda: item de pedido reservado pela produção (erp-producao) solta a reserva e sai do lote reservado; cancelada a nota, o produto volta livre.
+
 ## 0.1.26 — 2026-12-08
 
 - Login: o desenho de fundo passa a ser um carrinho de compras com colunas que sobem, no lugar das barras empilhadas.
