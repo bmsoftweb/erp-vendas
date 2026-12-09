@@ -2,6 +2,11 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.28 — 2026-12-09
+
+- Pedido com item em produção (erp-producao, `pcp_op_pedidos`): o item ligado a uma OP não cancelada aparece com o ícone da fábrica e o número da OP.
+- Esse item não sai do pedido, não troca de produto nem de variante e não fica com menos do que coube às ordens (aumentar, preço e desconto continuam livres).
+
 ## 0.1.27 — 2026-12-09
 
 - Banco do ERP por login (`server/banco.ts`, igual ao BM-Master): quem está em `bmsoft.login_banco` abre o banco dele; os demais, o banco padrão.
