@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.26 — 2026-12-08
+
+- Login: o desenho de fundo passa a ser um carrinho de compras com colunas que sobem, no lugar das barras empilhadas.
+
 ## 0.1.25 — 2026-12-08
 
 - Acesso por módulo: o login, a entrada pelo BM-Master e a sessão já aberta conferem se o módulo está liberado para a empresa (`sys_empresas_modulos`, no BM-Master) e, para o operador, também para o usuário (`sys_usuarios_modulos`). Nada marcado = liberado; o super sempre entra.

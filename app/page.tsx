@@ -106,16 +106,20 @@ export default function LoginPage() {
       {/* Painel esquerdo: identidade visual (oculto em telas pequenas) */}
       <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden flex-col p-12 bg-white dark:bg-stone-950 isolate">
         <div className="absolute inset-0 -z-10 pointer-events-none overflow-hidden">
+          {/* Carrinho com colunas que sobem: vendas em crescimento */}
           <svg
-            viewBox="0 0 380 470"
+            viewBox="0 0 400 400"
             aria-hidden="true"
             className="absolute top-1/2 right-[6%] -translate-y-1/2 w-[min(440px,70%)] text-indigo-200 dark:text-indigo-400/25"
           >
             <g fill="currentColor">
-              {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-                <rect key={i} x={30 + (i % 2) * 16} y={60 + i * 40} width={304} height={26} rx={4} opacity={0.35 + i * 0.07} />
+              {[70, 110, 155, 205].map((h, i) => (
+                <rect key={h} x={136 + i * 54} y={262 - h} width={40} height={h} rx={6} opacity={0.45 + i * 0.15} />
               ))}
+              <circle cx={160} cy={348} r={25} />
+              <circle cx={310} cy={348} r={25} />
             </g>
+            <path d="M22 62h46l52 230h232" fill="none" stroke="currentColor" strokeWidth={24} strokeLinecap="round" strokeLinejoin="round" />
           </svg>
           <div className="absolute top-[15%] left-[10%] w-[280px] h-[280px] rounded-[40%] rotate-12 blur-3xl bg-indigo-100/70 dark:bg-indigo-500/10" />
           <div className="absolute bottom-[10%] right-[5%] w-[220px] h-[220px] rounded-[45%] -rotate-12 blur-2xl bg-blue-100/60 dark:bg-blue-500/10" />
