@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Receipt, Search, Ticket } from 'lucide-react';
+import { Receipt, Ticket } from 'lucide-react';
 import { useRefreshDaTela } from '@/components/LayoutApp';
+import { ListaCrm } from '@/components/ListaCrm';
 import { Campo, INPUT_CLASS } from '@/components/FormCrm';
 import { PesquisaCatalogo } from '@/components/PesquisaCatalogo';
 import { CampoPesquisa } from '@/app/davs/TelaDav';
@@ -20,6 +21,9 @@ interface Pendente {
   quantidade: string; preco_unitario: string; valor_desconto: string; faturado: string; iat: string | null;
 }
 
+/** Linha do grid: o pedido (dados do primeiro item) com os itens dele */
+type Pedido = Pendente & { linhas: Pendente[]; n_itens: number; saldo: number };
+
 const saldoDe = (i: Pendente) => (Math.round(Number(i.quantidade) * 10000) - Math.round(Number(i.faturado) * 10000)) / 10000;
 /** Valor da parte a faturar, com o desconto proporcional (o servidor calcula igual) */
 const valorDe = (i: Pendente, q: number) => {
@@ -36,7 +40,6 @@ export default function FaturarPage() {
   const router = useRouter();
   const [itens, setItens] = useState<Pendente[]>([]);
   const [carregando, setCarregando] = useState(true);
-  const [busca, setBusca] = useState('');
   const [marcados, setMarcados] = useState<Set<number>>(new Set());
   const [aFaturar, setAFaturar] = useState<Record<number, string>>({});
   const [gerando, setGerando] = useState(false);
@@ -67,16 +70,24 @@ export default function FaturarPage() {
   useEffect(() => void carregar(), [carregar]);
   useRefreshDaTela(carregar);
 
-  // Um bloco por pedido, na ordem do número
+  // Uma linha por pedido (a busca da lista acha também pela descrição dos itens)
   const pedidos = useMemo(() => {
-    const t = busca.trim().toLowerCase();
     const mapa = new Map<number, Pendente[]>();
-    for (const i of itens) {
-      if (t && !`${i.numero} ${i.prevenda_senha ?? ''} ${i.cliente ?? ''} ${i.cpf_cnpj ?? ''}`.toLowerCase().includes(t)) continue;
-      mapa.set(i.dav_id, [...(mapa.get(i.dav_id) ?? []), i]);
-    }
-    return [...mapa.values()];
-  }, [itens, busca]);
+    for (const i of itens) mapa.set(i.dav_id, [...(mapa.get(i.dav_id) ?? []), i]);
+    return [...mapa.values()].map((linhas): Pedido => ({
+      ...linhas[0],
+      linhas,
+      n_itens: linhas.length,
+      saldo: linhas.reduce((s, i) => s + Math.round(valorDe(i, saldoDe(i)) * 100), 0) / 100,
+    }));
+  }, [itens]);
+  const [abertos, setAbertos] = useState<Set<number>>(new Set());
+  const alternar = (id: number, abrir = !abertos.has(id)) =>
+    setAbertos((a) => {
+      const n = new Set(a);
+      abrir ? n.add(id) : n.delete(id);
+      return n;
+    });
 
   const escolhidos = itens.filter((i) => marcados.has(i.dav_id) && Number(aFaturar[i.item_id]) > 0);
   // O frete do pedido entra na primeira venda dele (pedido ainda aberto), como no servidor
@@ -93,6 +104,7 @@ export default function FaturarPage() {
       ligar ? n.add(p.dav_id) : n.delete(p.dav_id);
       return n;
     });
+    alternar(p.dav_id, ligar); // marcado abre os itens para ajustar o "a faturar"
   };
 
   const gerar = async () => {
@@ -145,39 +157,52 @@ export default function FaturarPage() {
 
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0">
-      <div className="flex items-center gap-3 px-4 py-2 border-b border-stone-200 dark:border-stone-800 text-xs">
-        <form onSubmit={(e) => (e.preventDefault(), abrirCaixa())} className="flex items-center gap-2">
-          <label className="relative w-44">
-            <Ticket className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400" />
-            <input value={senha} onChange={(e) => setSenha(e.target.value.replace(/\D/g, '').slice(0, 6))} onFocus={(e) => e.target.select()} inputMode="numeric" autoFocus placeholder="Senha da pré-venda" className={`${INPUT_CLASS} pl-8 font-mono`} />
-          </label>
-          <button type="submit" title="Abre a venda da pré-venda para receber o pagamento e emitir a nota" className="flex items-center gap-1.5 px-3 h-[34px] rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold cursor-pointer">
-            Caixa
-          </button>
-        </form>
-        <span className="text-stone-500 mr-auto">{carregando ? 'Carregando…' : `${pedidos.length} pedido(s) com saldo a faturar`}</span>
-        <label className="relative w-72">
-          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400" />
-          <input value={busca} onChange={(e) => setBusca(e.target.value)} onFocus={(e) => e.target.select()} placeholder="Pedido, senha da pré-venda, cliente ou CPF/CNPJ" className={`${INPUT_CLASS} pl-8`} />
-        </label>
-      </div>
-
-      <div className="flex-1 overflow-auto p-4 space-y-4">
-        {!carregando && !pedidos.length && <p className="text-center text-xs text-stone-500 py-10">Nenhum pedido com saldo a faturar.</p>}
-        {pedidos.map((linhas) => {
-          const p = linhas[0];
-          const ligado = marcados.has(p.dav_id);
-          return (
-            <div key={p.dav_id} className={`rounded-lg border ${ligado ? 'border-blue-400 dark:border-blue-700' : 'border-stone-200 dark:border-stone-800'}`}>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-xs bg-stone-50 dark:bg-stone-950 rounded-t-lg">
-                <Toggle size="sm" checked={ligado} onChange={(v) => marcar(p, v)} label={<b>Pedido {numDav(p.numero)}</b>} />
-                {p.prevenda_senha && <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300">Pré-venda • senha <span className="font-mono">{p.prevenda_senha}</span></span>}
-                <span>{dataBr(p.data_emissao)}</span>
-                <span className="font-semibold">{p.cliente ?? 'Consumidor'}{p.cpf_cnpj ? ` • ${docBr(p.cpf_cnpj)}` : ''}</span>
-                <span className="text-stone-500">{p.natureza}</span>
-                {p.status === 'parcial' && <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">Parcial</span>}
-              </div>
-              {ligado && (
+      <ListaCrm
+        className="flex-1"
+        id="faturar"
+        linhas={pedidos}
+        carregando={carregando}
+        chave={(p) => p.dav_id}
+        vazio="Nenhum pedido com saldo a faturar."
+        expansivel={() => true}
+        aberta={(p) => abertos.has(p.dav_id)}
+        onAlternar={(p) => alternar(p.dav_id)}
+        onEditar={(p) => marcar(p, !marcados.has(p.dav_id))}
+        barraExtra={
+          <form onSubmit={(e) => (e.preventDefault(), abrirCaixa())} className="flex items-center gap-2 shrink-0">
+            <label className="relative w-44">
+              <Ticket className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400 pointer-events-none" />
+              <input value={senha} onChange={(e) => setSenha(e.target.value.replace(/\D/g, '').slice(0, 6))} onFocus={(e) => e.target.select()} inputMode="numeric" autoFocus placeholder="Senha da pré-venda" className={`${INPUT_CLASS} pl-8 font-mono`} />
+            </label>
+            <button type="submit" title="Abre a venda da pré-venda para receber o pagamento e emitir a nota" className="flex items-center gap-1.5 px-3 h-[34px] rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold cursor-pointer">
+              Caixa
+            </button>
+          </form>
+        }
+        colunas={[
+          {
+            key: 'faturar', label: 'Faturar', alinhar: 'centro', largura: 76,
+            render: (p) => (
+              <span onClick={(e) => e.stopPropagation()} className="inline-flex">
+                <Toggle size="sm" checked={marcados.has(p.dav_id)} onChange={(v) => marcar(p, v)} label="" title="Entra na venda (só pedidos do mesmo cliente e natureza)" />
+              </span>
+            ),
+          },
+          { key: 'numero', label: 'Pedido', largura: 120, render: (p) => <b>{numDav(p.numero)}</b> },
+          { key: 'prevenda_senha', label: 'Senha', alinhar: 'centro', largura: 70, render: (p) => <span className="font-mono">{p.prevenda_senha ?? ''}</span> },
+          { key: 'data_emissao', label: 'Data', alinhar: 'centro', largura: 95, render: (p) => dataBr(p.data_emissao) },
+          { key: 'cliente', label: 'Cliente', largura: 230, render: (p) => p.cliente ?? 'Consumidor' },
+          { key: 'cpf_cnpj', label: 'CPF/CNPJ', alinhar: 'centro', largura: 140, render: (p) => (p.cpf_cnpj ? docBr(p.cpf_cnpj) : '') },
+          { key: 'natureza', label: 'Natureza', largura: 150 },
+          {
+            key: 'status', label: 'Situação', alinhar: 'centro', largura: 90,
+            render: (p) => (p.status === 'parcial' ? <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">Parcial</span> : 'Aberto'),
+          },
+          { key: 'n_itens', label: 'Itens', alinhar: 'numero', largura: 60 },
+          { key: 'saldo', label: 'Saldo a faturar', alinhar: 'numero', largura: 120, render: (p) => <span className="tabular-nums">{moeda(p.saldo)}</span> },
+        ]}
+        detalhe={({ linhas }) => (
+          <div className="p-3">
                 <table className="planilha w-full text-xs border-collapse">
                   <thead className="text-stone-600 dark:text-stone-300">
                     <tr>
@@ -208,11 +233,9 @@ export default function FaturarPage() {
                     ))}
                   </tbody>
                 </table>
-              )}
-            </div>
-          );
-        })}
-      </div>
+          </div>
+        )}
+      />
 
       <div className="flex items-center justify-end gap-6 px-4 py-3 border-t border-stone-200 dark:border-stone-800 text-xs">
         <span>{nPedidos} pedido(s) • {escolhidos.length} item(ns)</span>

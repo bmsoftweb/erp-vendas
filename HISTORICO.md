@@ -2,6 +2,11 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.29 — 2026-12-10
+
+- Faturar pedidos: a tela passa ao grid padrão das listas (uma linha por pedido, com Faturar, Pedido, Senha, Data, Cliente, CPF/CNPJ, Natureza, Situação, Itens e Saldo a faturar). Ligar "Faturar" abre os itens embaixo da linha para ajustar o "a faturar"; a seta abre sem marcar; a busca é a da lista e acha também pelos itens. Senha da pré-venda e Caixa ficam na barra da lista.
+- Listas: no tema escuro, a linha selecionada e a linha sob o mouse ficam com fundo opaco; o texto rolado por baixo não aparece mais através da seta e da coluna Ações.
+
 ## 0.1.28 — 2026-12-09
 
 - Pedido com item em produção (erp-producao, `pcp_op_pedidos`): o item ligado a uma OP não cancelada aparece com o ícone da fábrica e o número da OP.

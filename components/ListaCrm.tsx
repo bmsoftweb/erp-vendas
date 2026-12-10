@@ -461,7 +461,8 @@ export function ListaCrm<T>({ id, colunas, linhas: linhasOrigem, chave, ordenave
                   data-sel={sel || undefined}
                   onClick={() => (setSelecionada(k), onClique?.(l))}
                   onDoubleClick={() => onEditar?.(l)}
-                  className={`group cursor-default transition-colors ${sel ? 'bg-blue-50 dark:bg-blue-950/30' : 'bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800/60'}`}
+                  className={`group cursor-default transition-colors ${sel ? 'bg-blue-50 dark:bg-[#1b1d29]' : 'bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-[#24201f]'}`}
+                  /* escuro: cores opacas (blue-950/30 e stone-800/60 sobre stone-900); as colunas fixas herdam o fundo e, translúcido, o texto rolado por baixo aparecia */
                 >
                   <td className={`sticky left-0 z-[5] w-[30px] min-w-[30px] max-w-[30px] px-0 text-center align-middle bg-inherit border-r border-stone-200 dark:border-stone-800 ${bB}`}>
                     {exp ? (
