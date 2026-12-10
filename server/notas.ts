@@ -176,6 +176,8 @@ export async function emitenteDe(app: App, uid: number, empresa: number) {
 }
 
 const digitos = (s: unknown) => String(s ?? '').replace(/\D/g, '');
+/** O cadastro aceita vários e-mails (separados por ; ou ,); o XML da NF-e/NFS-e tem um só: vai o primeiro */
+export const primeiroEmail = (s: string) => s.split(/[;,]/)[0].trim();
 
 /**
  * GTIN que pode ir no cEAN/cEANTrib; null = "SEM GTIN" (mesma regra do caixa, erp-pdv lib/fiscal.ts). A SEFAZ confere o
@@ -335,7 +337,7 @@ export async function montarNFe(d: Awaited<ReturnType<typeof carregar>>, emit: a
       destinatario: {
         ...docDe(cliente), nome: cliente.nome, indIEDest,
         ...(indIEDest === 1 && { inscricaoEstadual: digitos(cliente.ie) }),
-        ...(cliente.email_principal && { email: cliente.email_principal }),
+        ...(cliente.email_principal && { email: primeiroEmail(cliente.email_principal) }),
         ...(!nfce && { endereco: endereco(cliente) }),
       },
     }),
@@ -381,7 +383,7 @@ function montarNFSe(d: Awaited<ReturnType<typeof carregar>>) {
     municipioPrestacao: '',
     informacoesComplementares: info,
     tomador: {
-      documento: digitos(cliente.cpf_cnpj), nome: cliente.nome, ...(cliente.email_principal && { email: cliente.email_principal }),
+      documento: digitos(cliente.cpf_cnpj), nome: cliente.nome, ...(cliente.email_principal && { email: primeiroEmail(cliente.email_principal) }),
       cep: digitos(cliente.cep), codigoMunicipio: digitos(cliente.cidade_ibge), logradouro: cliente.logradouro || '', numero: cliente.numero || 'SN', bairro: cliente.bairro || '',
     },
   };

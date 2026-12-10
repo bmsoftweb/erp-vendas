@@ -359,7 +359,7 @@ export default function PessoasPage() {
             <GradeCampos>
               <Campo rotulo="Telefone">{fone('fone_principal')}</Campo>
               <Campo rotulo="WhatsApp">{fone('whatsapp')}</Campo>
-              <Campo rotulo="E-mail" span={2}>{texto('email_principal', 120, { type: 'email' })}</Campo>
+              <Campo rotulo="E-mail" span={2} dica="Vários: separe com ; (a nota leva só o primeiro)">{texto('email_principal', 120, { inputMode: 'email' })}</Campo>
             </GradeCampos>
           </SecaoCrm>
 

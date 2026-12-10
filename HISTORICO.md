@@ -2,6 +2,11 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.32 — 2026-12-10
+
+- Pessoas: o campo E-mail aceita vários e-mails separados por ; ou , (o navegador barrava com o aviso do símbolo ;).
+- NF-e e NFS-e: o XML leva só o primeiro e-mail do cadastro, porque a nota aceita um só.
+
 ## 0.1.31 — 2026-12-10
 
 - Modo claro/escuro: NFe, NFS-e e Produtos do menu e o botão NFe da venda abrem o outro módulo no mesmo modo do Vendas (`comTema` em `lib/api.ts`).
