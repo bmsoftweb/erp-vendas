@@ -7,6 +7,7 @@ import { ListaCrm } from '@/components/ListaCrm';
 import { TelaCheia, SecaoCrm, GradeCampos, Campo, INPUT_CLASS } from '@/components/FormCrm';
 import { BotaoAcao, SeparadorAcoes, Vazio } from '@/components/MenuAcoes';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { useProgresso } from '@/components/ProgressoModal';
 import { AvisoErro } from '@/components/AvisoErro';
 import { PesquisaCatalogo } from '@/components/PesquisaCatalogo';
 import { NumberField } from '@/components/NumberField';
@@ -205,6 +206,7 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
   const [ok, setOk] = useState('');
+  const { aguardar, modal: progresso } = useProgresso();
   const [confirma, setConfirma] = useState<{ titulo: string; mensagem: string; rotulo: string; perigo?: boolean; acao: () => Promise<void> } | null>(null);
   /** UF do PAF-NFC-e da filial: null = não usa (motivo opcional, orçamento excluível, venda salva sem emitir) */
   const pafUf = usePafUf();
@@ -373,7 +375,7 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
         const id = form.id ?? r.id;
         setForm(null);
         try {
-          avisarNota(natureza.documento, await api(`/api/vendas/${id}/emitir`, 'POST'));
+          avisarNota(natureza.documento, await aguardar(`Emitir ${DOC[natureza.documento]}`, `Aguardando a ${natureza.documento === 'nfse' ? 'prefeitura' : 'SEFAZ'}…`, () => api(`/api/vendas/${id}/emitir`, 'POST')));
         } catch (e: any) {
           setErro(`Venda ${form.numero ?? r.numero} gravada, mas a nota não saiu: ${e.message}`);
         }
@@ -397,7 +399,7 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
       acao: async () => {
         setConfirma(null);
         try {
-          const r = await api(url, metodo);
+          const r = await aguardar(titulo, 'Aguardando…', () => api(url, metodo));
           await carregar();
           depois?.(r);
         } catch (e: any) {
@@ -823,6 +825,7 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
           />
         )}
         {confirma && <ConfirmDialog titulo={confirma.titulo} mensagem={confirma.mensagem} confirmar={confirma.rotulo} tom={confirma.perigo ? 'perigo' : 'normal'} onConfirmar={confirma.acao} onCancelar={() => setConfirma(null)} />}
+        {progresso}
         {erro && <AvisoErro mensagem={erro} onFechar={() => setErro('')} />}
         {aviso && <AvisoErro tom="alerta" mensagem={aviso} onFechar={() => setAviso('')} />}
         {ok && <AvisoErro tom="sucesso" mensagem={ok} onFechar={() => setOk('')} />}
@@ -979,6 +982,7 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
           )}
         </ConfirmDialog>
       )}
+      {progresso}
       {erro && <AvisoErro mensagem={erro} onFechar={() => setErro('')} />}
       {aviso && <AvisoErro tom="alerta" mensagem={aviso} onFechar={() => setAviso('')} />}
       {ok && <AvisoErro tom="sucesso" mensagem={ok} onFechar={() => setOk('')} />}

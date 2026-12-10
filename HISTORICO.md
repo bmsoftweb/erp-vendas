@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.30 — 2026-12-10
+
+- Emissão da nota (Emitir nota na lista e Concluir e emitir na venda): janela "Aguarde até terminar" com a barra correndo enquanto espera a SEFAZ ou a prefeitura (`ProgressoModal`, modelo do erp-bancos). Vale também para as outras ações com confirmação da lista (EConf, cancelar, aprovar); só aparece se passar de 0,3 s.
+
 ## 0.1.29 — 2026-12-10
 
 - Faturar pedidos: a tela passa ao grid padrão das listas (uma linha por pedido, com Faturar, Pedido, Senha, Data, Cliente, CPF/CNPJ, Natureza, Situação, Itens e Saldo a faturar). Ligar "Faturar" abre os itens embaixo da linha para ajustar o "a faturar"; a seta abre sem marcar; a busca é a da lista e acha também pelos itens. Senha da pré-venda e Caixa ficam na barra da lista.
