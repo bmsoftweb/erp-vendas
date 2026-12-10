@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.1.31 — 2026-12-10
+
+- Modo claro/escuro: NFe, NFS-e e Produtos do menu e o botão NFe da venda abrem o outro módulo no mesmo modo do Vendas (`comTema` em `lib/api.ts`).
+
 ## 0.1.30 — 2026-12-10
 
 - Emissão da nota (Emitir nota na lista e Concluir e emitir na venda): janela "Aguarde até terminar" com a barra correndo enquanto espera a SEFAZ ou a prefeitura (`ProgressoModal`, modelo do erp-bancos). Vale também para as outras ações com confirmação da lista (EConf, cancelar, aprovar); só aparece se passar de 0,3 s.

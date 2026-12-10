@@ -13,7 +13,7 @@ import { PesquisaCatalogo } from '@/components/PesquisaCatalogo';
 import { NumberField } from '@/components/NumberField';
 import { DateField } from '@/components/DateField';
 import { Toggle } from '@/components/Toggle';
-import { api, dataBr, docBr, hojeIso, moeda, numDav, qtd } from '@/lib/api';
+import { api, dataBr, docBr, hojeIso, moeda, numDav, qtd, comTema } from '@/lib/api';
 import { totais, totalItem } from '@/lib/totais';
 import { ehVenda } from '@/lib/modelo';
 import { FORMAS_PAGAMENTO, FORMAS_PROPRIO, gerarParcelas, somaParcelas, somarDias, type RegraPlano } from '@/lib/parcelas';
@@ -425,7 +425,7 @@ export default function TelaDav({ tipo }: { tipo: Tipo }) {
     const aba = window.open('', '_blank');
     if (aba) aba.opener = null;
     try {
-      const { url } = await api(`/api/vendas/${form!.id}/nfe-link`);
+      const url = comTema((await api(`/api/vendas/${form!.id}/nfe-link`)).url);
       if (aba) aba.location.href = url;
       else if (!window.open(url, '_blank', 'noopener')) setAviso('O navegador bloqueou a aba do erp-nfe: libere as janelas pop-up deste endereço.');
     } catch (e: any) {
