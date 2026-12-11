@@ -9,6 +9,34 @@ import { masterPool, dbConfig } from './db.js';
 // sys_usuarios.login + senha_hash (bcrypt; aceita legado texto/md5/sha e converte; senha vazia = primeiro acesso)
 const EMPRESA_PADRAO = Number(process.env.ID_EMPRESA) || 1;
 
+const VALIDADE_MANTER = 30 * 24 * 60 * 60; // "Manter Conectado": sessão de 30 dias (s)
+const CHAVE_LEMBRETE = crypto.createHash('sha256').update(`bmvendas-lembrete:${process.env.SESSION_SECRET}`).digest();
+
+/**
+ * Senha lembrada no login (o navegador embutido não tem cofre de senhas): a senha cifrada aqui (AES-256-GCM), presa ao
+ * login. O navegador guarda só isto, que só serve para entrar neste app com esse login.
+ */
+export function cifrarLembrete(login: string, senha: string): string {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', CHAVE_LEMBRETE, iv);
+  const dados = Buffer.concat([c.update(`lembrete:${login.trim().toLowerCase()}:${senha}`, 'utf8'), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), dados]).toString('base64url');
+}
+
+/** A senha do lembrete, se ele for deste login; senão null */
+export function abrirLembrete(login: string, lembrete: string): string | null {
+  try {
+    const b = Buffer.from(lembrete, 'base64url');
+    const d = crypto.createDecipheriv('aes-256-gcm', CHAVE_LEMBRETE, b.subarray(0, 12));
+    d.setAuthTag(b.subarray(12, 28));
+    const t = Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8');
+    const prefixo = `lembrete:${login.trim().toLowerCase()}:`;
+    return t.startsWith(prefixo) ? t.slice(prefixo.length) : null;
+  } catch {
+    return null;
+  }
+}
+
 const ehBcrypt = (hash: string) => /^\$2[aby]\$/.test(hash);
 
 function senhaConfere(digitada: string, gravada: string): boolean {
@@ -86,9 +114,9 @@ export async function autenticar(login: string, senha: string): Promise<{ u: any
 }
 
 /** Abre a sessão do vendas na filial escolhida */
-export async function abrirSessao(req: Request, res: Response, u: any, f: Filial) {
+export async function abrirSessao(req: Request, res: Response, u: any, f: Filial, manter = false) {
   await masterPool.query('UPDATE sys_usuarios SET ultimo_acesso = NOW() WHERE id = ?', [u.id]).catch(() => {});
-  const session = await getIronSession<SessionData>(req, res, sessionOptions);
+  const session = await getIronSession<SessionData>(req, res, manter ? { ...sessionOptions, ttl: VALIDADE_MANTER } : sessionOptions);
   session.userId = Number(u.id);
   session.userName = String(u.login);
   session.empresaId = Number(f.id);
